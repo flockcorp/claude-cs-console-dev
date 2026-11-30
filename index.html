@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261130a_tk_new_no_autopick -->
+<!-- (2026-11-30) 🎫 티켓 등록 «불러오기» — 주문번호로 불러오면 01 품목이 저절로 체크되던 것을 뺐다(제니). 주문번호로 불러오면 품목은 상담원이 직접 체크한다 · 품목별 주문번호(-01 등)를 넣어 불러온 경우는 그 품목 하나라 그대로 체크. SQL 없음. ★ dev 전용. -->
 <!-- v20261127d_tabtop_remeasure -->
 <!-- (2026-11-27) 🐞 스크롤하면 티켓 상세·등록 머리가 탭 막대 밑으로 가려지던 것(제니 캡처 · dev · 사이드바 접힘) — 머리가 내려 붙는 높이(--cs-tabtop)가 0 이었다. 탭 막대를 처음 한 번 집은 요소로만 재서, 막대가 새로 그려지면 옛 요소(높이 0)를 따랐다. → 막대가 붙을 때마다 재는 callback ref(barRef) · 떨어진 요소 값은 안 받음. 탭 막대 높이를 쓰는 sticky 10곳 모두 함께 고쳐진다. SQL 없음. -->
 <!-- v20261127c_tk_new_head_sticky -->
@@ -29500,9 +29502,13 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
       };
     });
     setItemF(pre);
-    const first = [found[0].code];
+    // ★ 2026-11-30 제니 — 「주문번호로 불러오면 01 품목이 자동 체크된다 → 품목은 직접 체크」.
+    //   첫 품목이 문제 품목이 아닌데 체크된 채로 지나가면 엉뚱한 품목으로 접수된다.
+    //   품목별 주문번호(-01 등)를 넣은 경우만 그 품목 하나라 그대로 체크한다.
+    const itemTyped = isItemCode(v);
+    const first = itemTyped ? [found[0].code] : [];
     setSel(first);
-    await loadSide([found[0]]);
+    await loadSide(itemTyped ? [found[0]] : []);
     // ★★★ 2026-09-16 제니 — 「[이어받기] 를 안 눌러도 티켓이 그냥 만들어진다. 그러면
     //   실제로는 2·3차인데 **그 사실을 아무도 모른 채** 새 티켓이 생긴다」.
     //   ★★ 맞는 지적이다. ③ 목록 안의 작은 단추는 **«고르지 않아도 지나갈 수 있는» 길**이라,
@@ -29512,8 +29518,9 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
     //       (유형·방향을 골라 둔 뒤에 «이어받기» 를 누르면 그것들이 비워져 헛일이 된다).
     //     ★ 한 번만 뜬다 — 품목을 더 고를 때마다 뜨면 «닫기만 하는 창» 이 되고,
     //       그때부터 사람은 읽지 않고 닫는다.
-    setMsg({t:'ok', m: found.length===1 ? '주문 정보를 불러왔습니다.'
-      : found.length+'개 품목을 찾았습니다. 함께 접수할 품목을 고르세요(같은 공급사만).'});
+    setMsg({t:'ok', m: itemTyped ? '주문 정보를 불러왔습니다.'
+      : found.length===1 ? '1개 품목을 찾았습니다. 접수할 품목을 체크하세요.'
+      : found.length+'개 품목을 찾았습니다. 접수할 품목을 체크하세요(같은 공급사만).'});
     setBusy(false);
   };
 
