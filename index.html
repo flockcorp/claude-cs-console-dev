@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261130b_refund_no_order -->
+<!-- (2026-11-30) 💸 주문번호 없는 «환불» 티켓(제니) — 티켓 등록에서 방향이 «환불» 이면 «문의» 처럼 주문번호 없이 등록된다 · 상품은 비워도 된다(문의는 그대로 상품 필수) · 고객 이름·연락처는 사람이 적는다. 그 티켓을 환불 관리로 넘길 수 있다 → 🔴 SQL `sql/refund_no_order.sql`(refunds.order_id not null 풀기)을 운영에 «먼저». 환불 목록은 «주문번호 없음» 으로 보이고 같은 주문 묶음에서 빠진다(원래 규칙) · 환불 수정 창은 처음부터 주문번호가 있던 건만 주문번호 필수. 환불 관리 [환불 추가] 직접 등록은 그대로 주문번호 필수. ★ dev 전용. -->
 <!-- v20261130a_tk_new_no_autopick -->
 <!-- (2026-11-30) 🎫 티켓 등록 «불러오기» — 주문번호로 불러오면 01 품목이 저절로 체크되던 것을 뺐다(제니). 주문번호로 불러오면 품목은 상담원이 직접 체크한다 · 품목별 주문번호(-01 등)를 넣어 불러온 경우는 그 품목 하나라 그대로 체크. SQL 없음. ★ dev 전용. -->
 <!-- v20261127d_tabtop_remeasure -->
@@ -9043,8 +9045,11 @@ function RefundEditModal({ row, reasons, currentUserEmail, goTicket, onClose, on
   };
 
   // 필수 입력 체크. 추가 창과 같은 기준·같은 순서다(둘 중 한쪽만 고치지 말 것).
+  // ★ 2026-11-30 — 주문번호 없는 환불(티켓에서 «환불» 방향 · 주문 없이 넘어온 건)은 주문번호를
+  //   비운 채로도 고칠 수 있다. **처음부터 주문번호가 있던 건**은 지금처럼 필수(실수로 지우는 것을 막는다).
+  const orderReq = !!String(row.order_id||'').trim();
   const missingFields = [
-    [orderId,'주문번호'], [reasonId,'환불 사유'], [refundAmount,'환불 금액'],
+    [orderReq ? orderId : 'x','주문번호'], [reasonId,'환불 사유'], [refundAmount,'환불 금액'],
     [bankName,'은행'], [accountNumber,'계좌번호'], [accountHolder,'예금주'], [pgInfo,'결제수단'],
   ].filter(([v])=>!v).map(([,label])=>label);
   const isValid = missingFields.length===0;
@@ -9127,7 +9132,7 @@ function RefundEditModal({ row, reasons, currentUserEmail, goTicket, onClose, on
       const updatePayload = {
         reason_id:      parseInt(reasonId,10),
         refund_amount:  amt,
-        order_id:       orderId.trim(),
+        order_id:       orderId.trim() || null,
         bank_name:      bankName,
         account_number: accountNumber.trim(),
         account_holder: accountHolder.trim(),
@@ -9301,7 +9306,7 @@ function RefundEditModal({ row, reasons, currentUserEmail, goTicket, onClose, on
         {/* 본문 */}
         <div style={{padding:'16px 20px',overflowY:'auto',flex:1}}>
           {/* 주문번호 + 카페24 조회 (완료 건은 읽기 전용이라 조회 버튼을 두지 않는다) */}
-          <div style={lbl}>주문번호 *</div>
+          <div style={lbl}>주문번호 {orderReq ? '*' : <span style={{color:'var(--sub)',fontWeight:400}}>· 주문번호 없는 환불(알게 되면 넣으세요)</span>}</div>
           <div style={{display:'flex',gap:8}}>
             <input type="text" value={orderId}
               onChange={e=>{
@@ -10930,7 +10935,7 @@ function RefundManagementPage({ currentUserEmail, goTicket, can }) {
                     <td style={{...td,fontFamily:'monospace',fontSize:11}}>{r.account_number||'—'}</td>
                     <td style={td}>{r.account_holder||'—'}</td>
                     <td style={td}>{r.customer_name||'—'}</td>
-                    <td style={{...td,fontFamily:'monospace',fontSize:11}} {...tipIfClipped(r.order_id)}>{r.order_id}</td>
+                    <td style={{...td,fontFamily:'monospace',fontSize:11}} {...tipIfClipped(r.order_id)}>{r.order_id || <span style={{color:'var(--sub)',fontFamily:'inherit'}}>주문번호 없음</span>}</td>
                     <td style={{...td,maxWidth:180,overflow:'hidden',textOverflow:'ellipsis'}} {...tipIfClipped(r.product_name)}>{r.product_name||'—'}</td>
                     <td style={td}>{r.supplier_name||'—'}</td>
                     <td style={{...td,textAlign:'center'}}>
@@ -27672,7 +27677,7 @@ function CsRefundHandoff({t, currentUserEmail, canLink, onClose, onDone}){
         </div>
         <div style={{background:'var(--bg)',border:'1px solid var(--border)',
           borderRadius:8,padding:'10px 12px',marginBottom:14}}>
-          {row('주문번호', t.order_id)}
+          {row('주문번호', t.order_id || '주문번호 없음')}
           {row('환불 금액', t.refund_amount!=null
             ? Number(t.refund_amount).toLocaleString()+'원' : null)}
           {row('결제수단', t.refund_method)}
@@ -29197,7 +29202,13 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
   const [noCust,setNoCust] = useState({name:'', phone:''});
   const [npq,setNpq]       = useState('');
   const [npRes,setNpRes]   = useState([]);
-  const noOrder = f.direction==='문의' && !items.length;
+  // ★ 2026-11-30 제니 — 「주문 번호가 없는 환불 요청이 있다 · 방향이 '환불' 인 경우만 주문 번호·
+  //   상품명 없이 등록」. 환불도 주문 없이 열되 **상품은 비워도 된다**(문의는 그대로 상품 필수 —
+  //   문의는 «어느 상품» 이 곧 내용이고 공급사가 거기서 온다. 환불은 돈을 돌려주는 일이라 상품이 없을 수 있다).
+  //   그 티켓을 환불 관리로 넘길 수 있게 refunds.order_id 도 null 을 받는다(sql/refund_no_order.sql).
+  const NO_ORDER_DIRS = ['문의','환불'];
+  const noOrder = NO_ORDER_DIRS.indexOf(f.direction)>=0 && !items.length;
+  const noProdReq = f.direction==='문의';
   useEffect(()=>{
     const term = npq.trim().replace(/[,()%]/g,' ').trim();
     if(term.length<2){ setNpRes([]); return; }
@@ -29582,9 +29593,11 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
   //   (품목·수량·수령인·배송지·주문자)은 묻지 않는다: 채울 자리가 없는 칸을 필수로 두면
   //   사람이 «-» 를 채운다(CS_REQ_OPTS 위 주석). 나머지 칸(접수 경로·유형 등)은 그대로 본다.
   const NO_ORDER_SKIP = ['order_item_code','cs_qty','supplier_name','orderer_name','orderer_phone',
-    'receiver_name','receiver_phone','ship_address1','assignee'];
+    'receiver_name','receiver_phone','ship_address1','assignee',
+    // 상품 칸은 위 «상품 선택»(noProd)이 맡는다 — 칸 설정이 필수로 걸어도 f 에는 없는 값이다.
+    'product_name','product_code','option_name','order_qty'];
   if(noOrder){
-    if(!noProd) missing.push('상품 선택');
+    if(!noProd && noProdReq) missing.push('상품 선택');
     csRequiredIds(fieldRules,'create').forEach(id=>{
       if(NO_ORDER_SKIP.indexOf(id)>=0) return;
       if(!String(f[id]||'').trim()) missing.push(csFieldLabel(id));
@@ -29617,8 +29630,8 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
       // ★ 주문 없는 문의 — 티켓 하나. 칸은 아래 rowOf 와 같은 차례로 적는다(주문이 주던 칸만 빈다).
       const row = {
         order_id:null, order_item_code:null,
-        product_code: noProd.product_code||null, product_name: noProd.product_name||null,
-        option_name:null, supplier_name: noProd.supplier_name||null,
+        product_code: (noProd&&noProd.product_code)||null, product_name: (noProd&&noProd.product_name)||null,
+        option_name:null, supplier_name: (noProd&&noProd.supplier_name)||null,
         orderer_name: noCust.name.trim()||null, orderer_phone: noCust.phone.trim()||null,
         pickup_zipcode: f.pickup_zipcode || null,
         pickup_address1: f.pickup_address1 || null, pickup_address2: f.pickup_address2 || null,
@@ -29969,8 +29982,8 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
           })()}
           <div style={{marginBottom:10}}>
             <label style={lbl}>주문번호 또는 품목별 주문번호
-              {f.direction==='문의'
-                ? <span style={{color:'var(--accent)'}}> · 방향이 «문의» 라 비워도 됩니다</span>
+              {NO_ORDER_DIRS.indexOf(f.direction)>=0
+                ? <span style={{color:'var(--accent)'}}> · 방향이 «{f.direction}»일 때는 비워도 됩니다</span>
                 : req}</label>
             <div style={{display:'flex',gap:5}}>
               <input value={raw} onChange={e=>setRaw(e.target.value)}
@@ -29993,7 +30006,8 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
               ★ 고른 상품의 공급사가 티켓의 공급사가 된다 · 오른쪽 ③ 상품 CS 정보도 이 상품으로. */}
           {noOrder && (
             <div style={{marginBottom:11}}>
-              <label style={lbl}>문의 상품{req}</label>
+              <label style={lbl}>{noProdReq ? <>문의 상품{req}</>
+                : <>상품<span style={{color:'var(--accent)'}}> · 비워도 됩니다</span></>}</label>
               {noProd ? (
                 <div style={{padding:'7px 9px',borderRadius:6,fontSize:11,
                   border:'1px solid var(--primary)',background:'rgba(42,71,141,.22)',
