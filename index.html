@@ -27102,6 +27102,7 @@ function CsSettleFeeList({tick}){
   const [page,setPage] = useState(0);
   const [res,setRes]   = useState(null);         // {rows, count}
   const [opts,setOpts] = useState({});           // variant_code → 옵션 글
+  const [doneP,setDoneP] = useState({});         // product_code → 카페24 에 물어봤다(없는 품목은 «—»)
   const optTried = useRef({});                   // product_code → true(이미 물었다)
   useEffect(()=>{ setPage(0); },[from,to,kind,q]);
   useEffect(()=>{ let live = true; (async()=>{
@@ -27134,7 +27135,10 @@ function CsSettleFeeList({tick}){
       }catch(_e){}
       if(!live) return;
       setOpts(o=>({...o, ...found}));
+      setDoneP(d=>({...d, [p.product_code]:true}));
     }
+    // 상품 표에 없거나 주소에 상품번호가 없는 것도 «물어봤다» 로 둔다(영원히 «…» 로 남지 않게)
+    if(live) setDoneP(d=>{ const n = {...d}; pcs.forEach(p=>{ n[p] = true; }); return n; });
   })(); return ()=>{ live = false; }; },[from,to,kind,q,page,tick]);
 
   const inp = {fontSize:12,padding:'5px 8px',background:'var(--bg)',border:'1px solid var(--border)',
@@ -27172,8 +27176,9 @@ function CsSettleFeeList({tick}){
                 <td style={csSetTd}>{r.supplier_name}</td>
                 <td style={{...csSetTd, fontFamily:'monospace', fontSize:11}}>{r.product_code}</td>
                 <td style={csSetTd}>{r.product_name}</td>
-                <td style={{...csSetTd, color: opts[r.variant_code]==null ? 'var(--sub)' : 'var(--text)'}}>
-                  {opts[r.variant_code]==null ? '…' : (opts[r.variant_code] || '—')}</td>
+                <td style={{...csSetTd, color: opts[r.variant_code] ? 'var(--text)' : 'var(--sub)'}}
+                  title={opts[r.variant_code]==null && doneP[r.product_code] ? '카페24에 이 품목이 없습니다(옵션을 지웠거나 바뀐 품목)' : undefined}>
+                  {opts[r.variant_code]==null ? (doneP[r.product_code] ? '—' : '…') : (opts[r.variant_code] || '—')}</td>
                 <td style={{...csSetTd, fontFamily:'monospace', fontSize:11}}>{r.variant_code}</td>
                 <td style={{...csSetTd, whiteSpace:'nowrap'}}>{r.kind || '위탁'}{CS_SETTLE_CODE[r.kind] ? <span style={{color:'var(--sub)',fontSize:10.5}}> · {CS_SETTLE_CODE[r.kind]}</span> : null}</td>
                 <td style={{...csSetTd, textAlign:'right', fontVariantNumeric:'tabular-nums', whiteSpace:'nowrap'}}>{feeTxt(r)}</td>
