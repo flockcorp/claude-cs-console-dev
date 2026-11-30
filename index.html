@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- v20261130d_tk_col_merge -->
-<!-- (2026-11-30) 🎫 티켓 [보기 설정] «합친 열»(제니) — 보이는 열을 끌어 다른 열 «가운데» 에 겹쳐 놓으면 한 열로 합친다(줄 위 가장자리에 놓으면 전처럼 차례만 바뀐다). 화면도 한 열 · 엑셀(CSV)도 한 칸 · 값은 띄어쓰기로 잇는다(예: «변심 환불» · 머리글 «유형 방향»). 셋 이상도 된다 · [나누기] 로 되돌린다 · 정렬은 앞 항목 값. 키 'merge:cs_type+direction' 이 칩 설정에 그대로 저장 — SQL 없음. 공란은 합치지 않는다. ★ dev 전용. -->
+<!-- (2026-11-30) 🎫 티켓 [보기 설정] «합친 열»(제니) — 보이는 열을 끌어 다른 열 «가운데» 에 겹쳐 놓으면 한 열로 합친다(줄 위 가장자리에 놓으면 전처럼 차례만 바뀐다). 화면도 한 열 · 엑셀(CSV)도 한 칸 · 값은 띄어쓰기로 잇는다(예: «변심 환불» · 머리글 «유형 방향»). 셋 이상도 된다 · [나누기] 로 되돌린다 · 정렬은 앞 항목 값. 키 'merge:cs_type+direction' 이 칩 설정에 그대로 저장 — SQL 없음. 공란은 합치지 않는다. + CSV 공란 열 머리글을 빈칸으로(전엔 «blank:1»). ★ dev 전용. -->
 <!-- v20261130c_tk_refund_req_icon -->
 <!-- (2026-11-30) 🎫 티켓 목록 «환불 요청 여부» 열 — 화면은 T → ✅ · F → -(제니). 엑셀(CSV) 다운로드는 그대로 T / F. SQL 없음. ★ dev 전용. -->
 <!-- v20261130b_refund_no_order -->
@@ -23962,7 +23962,8 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, onNe
                 ? list.filter(t=>pickedIds.indexOf(t.id)>=0)
                 : list;
               if(!src.length){ toast('내려받을 목록이 없습니다.','warn'); return; }
-              const head = colKeys.map(k=>(CS_COLS[k] && (CS_COLS[k].plabel || CS_COLS[k].label)) || k);
+              // ★ 공란 열 머리글은 빈칸(제니 2026-11-30 · 전엔 키 «blank:1» 이 찍혔다).
+              const head = colKeys.map(k=> csIsBlank(k) ? '' : ((CS_COLS[k] && (CS_COLS[k].plabel || CS_COLS[k].label)) || k));
               const body = src.map(t=>colKeys.map(k=>csCsvVal(k, t)));
               const d = new Date();
               const pad = x=>String(x).padStart(2,'0');
