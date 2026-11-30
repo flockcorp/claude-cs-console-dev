@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261130e_settle_export -->
+<!-- (2026-11-30) 💰 정산 양식 자동화(제니) — ①CS 설정 › «정산 양식» 탭: [⬇ 정산 양식] 볼 권한(기본 운영팀 · action_roles.csTickets.settleExport · 화면만 막음) + 수수료표 붙여넣기(북마크로 복사한 정산 시스템 «상품 품목별 수수료 관리» 전체 → settle_fee_rules 통째로 바꾸기 · RPC settle_fee_rules_replace · master). ②티켓 목록 [정산 대기] 칩에만 [⬇ 정산 양식] — 정산 시스템 수기 반영 양식 26칸 · 고른 것/칩 전체. M 수수료 = 품목코드+주문일(KST)이 기간 안인 줄: % 는 숫자만 · 원은 금액×CS수량+«원» · 상품금액 음수면 음수 · 0 이면 비움. V = 사입 flock03 · 선매입 flock01 · PB flock02 · 그 밖 빈칸. R = «유형 방향». A = 오늘 23:59. 겹치는 줄·품목코드 못 읽음은 «확인 필요» 로 묻고 빈칸. ③새 티켓에 variant_code·order_date 저장 · 옛 티켓은 내려받을 때 카페24 조회(티켓에 안 씀). 🔴 SQL `sql/settle_fee_rules.sql` + 엣지 함수 refund-fetch-order(variant_code 더함) 운영에 «먼저». ★ dev 전용. -->
 <!-- v20261130d_tk_col_merge -->
 <!-- (2026-11-30) 🎫 티켓 [보기 설정] «합친 열»(제니) — 보이는 열을 끌어 다른 열 «가운데» 에 겹쳐 놓으면 한 열로 합친다(줄 위 가장자리에 놓으면 전처럼 차례만 바뀐다). 화면도 한 열 · 엑셀(CSV)도 한 칸 · 값은 띄어쓰기로 잇는다(예: «변심 환불» · 머리글 «유형 방향»). 셋 이상도 된다 · [나누기] 로 되돌린다 · 정렬은 앞 항목 값. 키 'merge:cs_type+direction' 이 칩 설정에 그대로 저장 — SQL 없음. 공란은 합치지 않는다. + CSV 공란 열 머리글을 빈칸으로(전엔 «blank:1»). ★ dev 전용. -->
 <!-- v20261130c_tk_refund_req_icon -->
@@ -23149,7 +23151,7 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
 
 // ★ 티켓 목록 필터의 «빈 값» — App 이 처음 값으로도 쓴다(2026-11-10).
 const CS_FILTER0 = {assignee:[], supplier:[], stage:[], cs_type:[], direction:[], from:'', to:''};
-function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, onNew, goTicket, goDraft,
+function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canSettleExport=false, onNew, goTicket, goDraft,
                        chip, setChip, flt:fltP, setFlt:setFltP, sort:sortP, setSort:setSortP}){
   // ★ 2026-11-26 제니 «목록 화면에 올 때마다 깜빡이듯 움직인다» — 상세 갔다 오거나 탭을 새로 열 때마다
   //   목록·설정을 처음부터 읽어 «읽는 중…» → 표, 설정이 늦으면 기본 열 → 설정 열로 바뀌었다.
@@ -23172,6 +23174,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, onNe
   //   ★ 사이드바에서 «티켓 목록» 을 누르면 App 이 'all' 로 되돌린다 —
   //     «메뉴로 들어온 것» 과 «상세에서 돌아온 것» 은 다른 일이다.
   const [colOpen,setColOpen] = useState(false);   // [⚙ 보기 설정] 패널 (2026-09-03)
+  const [settleBusy,setSettleBusy] = useState(''); // [⬇ 정산 양식] 진행 글(2026-11-30) — 비어 있으면 쉬는 중
   // 글자 크기·행 간격 — 계정별(2026-10-21 · useCsListView 위 주석).
   const [listView,putListView] = useCsListView(currentUserEmail);
   const tdV = {...csTd, padding:listView.pad+'px '+CS_CELL_PAD+'px'};
@@ -23980,6 +23983,39 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, onNe
               whiteSpace:'nowrap',flexShrink:0}}>
             <CsListBtnLabel>
               ⬇ CSV{pickedIds.length ? ' ('+pickedIds.length+')' : ''}</CsListBtnLabel></button>
+          {/* ── [⬇ 정산 양식] (제니 2026-11-30) — [정산 대기] 칩에서만 · 권한(CS 설정 › 정산 양식 · 기본 운영팀).
+                정산 시스템 수기 반영 양식 26칸. 고른 것이 있으면 그것만, 없으면 이 칩 전체(CSV 와 같은 규칙). */}
+          {chip==='st:settlement' && canSettleExport && (
+            <button disabled={!!settleBusy} onClick={async ()=>{
+                const src = pickedIds.length ? list.filter(t=>pickedIds.indexOf(t.id)>=0) : list;
+                if(!src.length){ toast('내려받을 목록이 없습니다.','warn'); return; }
+                setSettleBusy('준비 중…');
+                let res = null;
+                try { res = await csSettleBuild(src, setSettleBusy); } finally { setSettleBusy(''); }
+                if(!res) return;
+                const feeN  = res.rows.filter(r=>r[12]!=='').length;
+                const codeN = res.rows.filter(r=>r[21]!=='').length;
+                if(res.issues.length){
+                  const msg = '확인이 필요한 건이 '+res.issues.length+'건 있습니다 — 이 건들은 수수료·자체품목코드가 빈칸으로 나갑니다.\n\n'+
+                    res.issues.slice(0,12).map(x=>'#'+x.id+' · '+x.why).join('\n')+
+                    (res.issues.length>12 ? '\n… 외 '+(res.issues.length-12)+'건' : '')+'\n\n그래도 내려받을까요?';
+                  if(!window.confirm(msg)) return;
+                }
+                const d = new Date(), pad = x=>String(x).padStart(2,'0');
+                const stamp = d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
+                csCsvDownload('정산양식_'+stamp+'.csv', [CS_SETTLE_HEAD].concat(res.rows));
+                toast(src.length+'건 · 수수료 '+feeN+'건 · 자체품목코드 '+codeN+'건을 넣어 내려받았습니다.','success');
+              }}
+              title="정산 시스템 수기 반영 양식(26칸) — 수수료·자체품목코드는 수수료표에서 찾아 넣습니다"
+              style={{padding:CS_LIST_BTN_PAD,
+                background: csIsLight() ? 'rgba(15,157,119,.08)' : 'rgba(34,211,160,.10)',
+                border:'1px solid '+(csIsLight() ? 'rgba(15,157,119,.45)' : 'rgba(34,211,160,.45)'),
+                borderRadius:8,color:'var(--green)',opacity:settleBusy?.6:1,
+                fontSize:CS_LIST_BTN_FONT,fontWeight:600,cursor:settleBusy?'wait':'pointer',fontFamily:'inherit',
+                whiteSpace:'nowrap',flexShrink:0}}>
+              <CsListBtnLabel>
+                {settleBusy ? settleBusy : '⬇ 정산 양식'+(pickedIds.length ? ' ('+pickedIds.length+')' : '')}</CsListBtnLabel></button>
+          )}
         {/* ── 페이지 보기 / 보기 설정 (제니 2026-09-04) ────────────────────
             ★★ 윗줄(검색 · 등록)과 짝을 이루는 아랫줄이다 — 이쪽은 «어떻게 보여 주나» 만
               모았다. 한 줄에 성격이 다른 것이 섞이면 «어느 것이 무엇을 바꾸는지» 를
@@ -26928,6 +26964,260 @@ function CsDraftTplSettings({currentUserEmail}){
   );
 }
 
+// ══ 정산 양식 (제니 2026-11-30) ═══════════════════════════════════════════════════
+// 「정산 대기 티켓 → 정산 시스템 수기 반영 양식. 품목별 수수료(M)·자체품목코드(V)를 정산 시스템에서
+//   한 건씩 찾아 넣던 것을 자동으로」.
+// ★ 수수료표는 정산 시스템 «상품 품목별 수수료 관리» 사본이다(settle_fee_rules · sql/settle_fee_rules.sql).
+//   북마크(백업 저장소 tools/fee_bookmarklet.js)로 전체를 복사해 CS 설정 › 정산 양식 에 붙여넣으면 «통째로» 바뀐다.
+// ★ 맞추는 기준 = 품목코드(variant_code) + **주문일**(KST 날짜)이 적용기간 안(제니).
+// ★ 판매구분 → 자체품목코드: 사입 flock03 · 선매입 flock01 · PB flock02 · 위탁(표시 없음) 빈칸(제니).
+// ★ 수수료: % 는 숫자만(«21» — 숫자만 넣으면 정산 시스템이 % 로 읽는다) ·
+//   원은 «등록 금액 × CS 수량» + '원' · 상품금액이 음수(차감)면 음수 · **상품금액이 0 이면 비운다**(제니).
+// ★ R(배송비 정보 칸 = CS 유형)은 «유형 방향»(한 칸 띄움 · 제니). A 는 내려받는 날 23:59. U 는 비운다(안 쓰는 칸 · 제니).
+const CS_SETTLE_CODE = {'사입':'flock03', '선매입':'flock01', 'PB':'flock02'};
+const CS_SETTLE_KINDS = ['위탁','사입','선매입','PB'];
+const CS_SETTLE_HEAD = ['결제일시(입금확인일)','주문번호','품목번호','품목별 주문번호','운송장번호','주문상품명',
+  '상품옵션(기본)','수량','옵션+판매가','상품구매금액','공급가','공급가합','수수료','주문자명','수령인',
+  '수령인 휴대전화','수령인 주소(전체)','배송비 정보','배송료','결제수단','상품품목코드','자체품목코드',
+  '공급사명','주문경로','주문경로 주문번호(마켓/네이버페이 등)','주문경로 품목별 주문번호(마켓/네이버페이 등)'];
+
+// 붙여넣은 글 → 줄. 북마크가 만든 탭 구분(머리 7칸)이 기본이고, 화면을 그냥 긁어 붙인 글도 읽는다.
+function csParseFeeTable(text){
+  const ok = [], bad = [];
+  const feeOf = (s)=>{ const m = String(s).replace(/\s/g,'').match(/^(-?[\d,.]+)(%|원)$/);
+    if(!m) return null; const n = Number(m[1].replace(/,/g,'')); if(!isFinite(n)) return null;
+    return {fee_type: m[2]==='%'?'pct':'won', fee_amount:n}; };
+  const perOf = (s)=>{ const m = String(s).match(/(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})/);
+    return m ? {start_date:m[1], end_date:m[2]} : null; };
+  String(text||'').split(/\r?\n/).forEach(line=>{
+    const raw = line.trim(); if(!raw) return;
+    if(/^공급사\s*\t/.test(raw) || /^공급사\s+상품코드/.test(raw)) return;      // 머리
+    let r = null;
+    const c = line.split('\t').map(x=>x.trim());
+    if(c.length>=7 && /^P[0-9A-Z]{11}$/.test(c[4])){
+      const f = feeOf(c[5]), p = perOf(c[6]);
+      if(f && p) r = {supplier_name:c[0], product_code:c[1], kind:CS_SETTLE_KINDS.indexOf(c[2])>=0?c[2]:'',
+                      product_name:c[3], variant_code:c[4], ...f, ...p};
+    } else {
+      // 화면을 그냥 긁은 글: «공급사 상품코드 [표시]상품명 품목코드 수수료 기간»
+      const m = raw.match(/^(.*?)\s+(P[0-9A-Z]{7})\s+(.*?)\s+(P[0-9A-Z]{11})\s+(-?[\d,.]+\s*(?:%|원))\s+(\d{4}-\d{2}-\d{2}\s*~\s*\d{4}-\d{2}-\d{2})/);
+      if(m){
+        const f = feeOf(m[5]), p = perOf(m[6]);
+        let kind = '', name = m[3];
+        ['선매입','사입','PB','위탁'].some(k=>{ if(name.indexOf(k)===0){ kind=k; name=name.slice(k.length).trim(); return true; } return false; });
+        if(f && p) r = {supplier_name:m[1], product_code:m[2], kind, product_name:name, variant_code:m[4], ...f, ...p};
+      }
+    }
+    if(r && r.start_date<=r.end_date) ok.push(r); else bad.push(raw.slice(0,80));
+  });
+  return {ok, bad};
+}
+
+// 내려받기 — 티켓들 → [ [26칸], … ] + 확인할 것.
+// ★ 옛 티켓(품목코드·주문일 없음)은 이 자리에서 카페24 를 조회해 쓴다. 티켓에 다시 쓰지 않는다
+//   (쓰면 «수정된 날짜» 가 바뀌어 목록 차례·남의 저장 알림이 흔들린다).
+async function csSettleBuild(tickets, onStep){
+  const need = tickets.filter(t=>(!t.variant_code || !t.order_date) && t.order_item_code);
+  const got = {};
+  for(let i=0;i<need.length;i+=3){
+    onStep && onStep('카페24에서 품목코드·주문일 읽는 중… '+Math.min(i+3,need.length)+' / '+need.length);
+    await Promise.all(need.slice(i,i+3).map(async t=>{
+      try{
+        const {data} = await sb.functions.invoke('refund-fetch-order',{body:{order_id:t.order_item_code}});
+        if(data && data.found) got[t.id] = {variant_code: data.variant_code || (data.cafe24||{}).variant_code || '',
+                                            order_date: data.order_date || (data.cafe24||{}).order_date || ''};
+      }catch(_e){}
+    }));
+  }
+  const vcOf = (t)=> t.variant_code || (got[t.id]||{}).variant_code || '';
+  const odOf = (t)=> t.order_date   || (got[t.id]||{}).order_date   || '';
+  const vcs = Array.from(new Set(tickets.map(vcOf).filter(Boolean)));
+  const rules = [];
+  for(let i=0;i<vcs.length;i+=150){
+    onStep && onStep('수수료표에서 찾는 중…');
+    const {data,error} = await sb.from('settle_fee_rules')
+      .select('variant_code,kind,fee_type,fee_amount,start_date,end_date').in('variant_code', vcs.slice(i,i+150));
+    if(sbFail('수수료표 조회', error)) return null;
+    (data||[]).forEach(r=>rules.push(r));
+  }
+  const now = kstMin(new Date().toISOString());          // YYYY-MM-DD HH:mm (KST)
+  const stamp = now.slice(0,10)+' 23:59';
+  const issues = [];
+  const rows = tickets.map(t=>{
+    const vc = vcOf(t), od = kstDay(odOf(t));
+    const amt = t.settle_fee==null ? 0 : Number(t.settle_fee);
+    const qty = parseInt(t.cs_qty,10) || 1;
+    let fee = '', code = '';
+    if(!vc || !od){
+      issues.push({id:t.id, why: !vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다'});
+    } else {
+      const hit = rules.filter(r=>r.variant_code===vc && r.start_date<=od && od<=r.end_date);
+      const uniq = Array.from(new Set(hit.map(r=>r.kind+'|'+r.fee_type+'|'+Number(r.fee_amount))));
+      if(uniq.length>1){
+        issues.push({id:t.id, why:'수수료표에 기간이 겹치는 줄이 '+uniq.length+'개 — 수수료·자체품목코드를 비웠습니다'});
+      } else if(uniq.length===1){
+        const r = hit[0];
+        code = CS_SETTLE_CODE[r.kind] || '';
+        if(amt!==0){
+          if(r.fee_type==='pct') fee = String(Number(r.fee_amount));
+          else fee = String((amt<0?-1:1) * Number(r.fee_amount) * qty) + '원';
+        }
+      }
+    }
+    const typedir = [t.cs_type, t.direction].filter(Boolean).join(' ');
+    return [stamp, '', '', t.order_item_code||'', '', t.product_name||'', '', qty, amt, amt, '', '', fee,
+      '', t.receiver_name||'', t.receiver_phone||'', '', typedir,
+      t.settle_shipping_fee==null ? 0 : Number(t.settle_shipping_fee), '', '', code, t.supplier_name||'', '', '', ''];
+  });
+  return {rows, issues, fetched:Object.keys(got).length, needFetch:need.length};
+}
+
+// CS 설정 › 정산 양식 — ① 누가 [⬇ 정산 양식] 을 보나 ② 수수료표 붙여넣기
+function CsSettleSettings({currentUserEmail}){
+  const ID  = 'csTickets.settleExport';
+  const def = CS_ACTION_DEFS.find(d=>d.id===ID) || {base:['master']};
+  const [row,setRow]     = useState(null);
+  const [loaded,setLoaded] = useState(false);
+  const [cfg,setCfg]     = useState(null);
+  const [base,setBase]   = useState([]);
+  const [draft,setDraft] = useState([]);
+  const [busy,setBusy]   = useState(false);
+  const spread = (arr)=>{
+    const ids = CS_ROLE_IDS.filter(r=>(arr||[]).indexOf(r)>=0);
+    return ids.indexOf('master')>=0 ? ids : ['master'].concat(ids);
+  };
+  // 수수료표
+  const [meta,setMeta]   = useState(null);          // {count, at, kinds}
+  const [paste,setPaste] = useState('');
+  const [busyFee,setBusyFee] = useState(false);
+  const loadMeta = async ()=>{
+    const {count} = await sb.from('settle_fee_rules').select('id',{count:'exact',head:true});
+    const {data} = await sb.from('settle_fee_rules').select('imported_at').order('imported_at',{ascending:false}).limit(1);
+    setMeta({count:count||0, at:(data&&data[0]) ? data[0].imported_at : null});
+  };
+  useEffect(()=>{ (async()=>{
+    const r = await csLoadSetting('action_roles');
+    setRow(r); setLoaded(true);
+    const v = (r && r.value) || null;
+    setCfg(v);
+    const sp = spread((v && Array.isArray(v[ID])) ? v[ID] : def.base);
+    setBase(sp); setDraft(sp);
+    loadMeta();
+  })(); },[]);
+
+  const dirty = base.join(',')!==draft.join(',');
+  const on = (role)=> draft.indexOf(role)>=0;
+  const toggle = (role)=>{
+    if(role==='master') return;
+    setDraft(p=>{ const next = p.indexOf(role)>=0 ? p.filter(x=>x!==role) : p.concat([role]);
+      return CS_ROLE_IDS.filter(x=>next.indexOf(x)>=0); });
+  };
+  const save = async ()=>{
+    if(row===undefined) return;
+    const out = {...(cfg||{}), [ID]: draft};
+    setBusy(true);
+    const ok = await csSaveSetting('action_roles', out, currentUserEmail);
+    setBusy(false);
+    if(!ok) return;
+    setCfg(out); setBase(draft);
+    setRow({value:out, updated_at:new Date().toISOString(), updated_by:currentUserEmail});
+    toast('정산 양식 권한을 저장했습니다. 다른 계정은 다음에 콘솔을 열 때 반영됩니다.','ok');
+  };
+
+  const parsed = useMemo(()=> paste.trim() ? csParseFeeTable(paste) : null, [paste]);
+  const today = kstDay(new Date().toISOString());
+  const summary = parsed ? (()=>{
+    const k = {}; let live = 0;
+    parsed.ok.forEach(r=>{ const n = r.kind || '위탁'; k[n]=(k[n]||0)+1; if(r.end_date>=today) live++; });
+    return {k, live};
+  })() : null;
+  const saveFee = async ()=>{
+    if(!parsed || !parsed.ok.length) return;
+    if(!window.confirm('수수료표를 지금 붙여넣은 '+parsed.ok.length.toLocaleString()+'줄로 통째로 바꿉니다.\n'+
+      '(지금 저장된 '+((meta&&meta.count)||0).toLocaleString()+'줄은 지워집니다)')) return;
+    setBusyFee(true);
+    const {data,error} = await sb.rpc('settle_fee_rules_replace', {rows: parsed.ok});
+    setBusyFee(false);
+    if(sbFail('수수료표 저장', error, {write:true})) return;
+    toast('수수료표를 '+Number(data||0).toLocaleString()+'줄로 바꿨습니다.','ok');
+    setPaste(''); loadMeta();
+  };
+
+  if(!loaded) return <div style={{fontSize:12,color:'var(--sub)',padding:'30px 0'}}>읽는 중…</div>;
+  const staleDays = meta && meta.at ? Math.floor((Date.now()-new Date(meta.at).getTime())/86400000) : null;
+  const btn = (primary, dis)=>({padding:'6px 15px',borderRadius:7,fontSize:12,fontFamily:'inherit',fontWeight:600,
+    cursor:dis?'default':'pointer',opacity:dis?.5:1,
+    border:primary?'none':'1px solid var(--border)',background:primary?'var(--primary)':'transparent',
+    color:primary?'#fff':'var(--sub)'});
+
+  return (
+    <div style={{width:'100%',maxWidth:'max(680px, 62%)'}}>
+      <CsSetNote>
+        <b>정산 양식</b> — 티켓 목록 <b>[정산 대기]</b> 칩의 <b>[⬇ 정산 양식]</b> 은 정산 시스템 «수기 반영» 양식(26칸) 그대로 내려받습니다.
+        수수료(M)와 자체품목코드(V)는 아래 <b>수수료표</b>에서 <b>품목코드 + 주문일</b>로 찾아 넣습니다.
+        <br/>★ 수수료: % 는 숫자만(«21») · 원은 «등록 금액 × CS 수량» 에 «원» · 상품금액이 차감(음수)이면 음수 · 상품금액이 0 이면 비웁니다.
+        <br/>★ 자체품목코드: 사입 flock03 · 선매입 flock01 · PB flock02 · 위탁은 비웁니다.
+      </CsSetNote>
+
+      <div style={{fontSize:13,fontWeight:700,color:'var(--text)',margin:'4px 0 8px'}}>① [⬇ 정산 양식] 을 볼 권한</div>
+      <div style={{border:'1px solid var(--border)',borderRadius:8,overflow:'hidden',background:'var(--card)'}}>
+        <table style={{width:'100%',borderCollapse:'collapse'}}>
+          <thead><tr>
+            <th style={csSetTh}>단추</th>
+            {CS_ROLES.map(r=><th key={r.id} style={{...csSetTh, width:110, textAlign:'center'}}>{r.label}</th>)}
+          </tr></thead>
+          <tbody><tr style={{borderTop:'1px solid var(--border)'}}>
+            <td style={{...csSetTd, whiteSpace:'nowrap'}}>
+              <div style={{fontWeight:600}}>⬇ 정산 양식</div>
+              <div style={{fontSize:10.5,color:'var(--sub)',marginTop:2}}>티켓 목록 [정산 대기] 칩에서만 보입니다</div>
+            </td>
+            {CS_ROLES.map(r=>(
+              <td key={r.id} style={{...csSetTd, textAlign:'center'}}>
+                <input type="checkbox" style={{width:14,height:14,accentColor:'#5B8DEF',
+                  cursor:r.id==='master'?'default':'pointer', opacity:r.id==='master'?.5:1}}
+                  checked={on(r.id)} disabled={r.id==='master'}
+                  title={r.id==='master'?'운영팀은 늘 봅니다':undefined}
+                  onChange={()=>toggle(r.id)}/>
+              </td>
+            ))}
+          </tr></tbody>
+        </table>
+      </div>
+      <CsSaveBar row={row} dirty={dirty} busy={busy} onSave={save} onReset={()=>setDraft(base)}/>
+
+      <div style={{fontSize:13,fontWeight:700,color:'var(--text)',margin:'26px 0 8px'}}>② 수수료표 (정산 시스템 «상품 품목별 수수료 관리» 사본)</div>
+      <div style={{fontSize:12,color:'var(--text)',marginBottom:8,lineHeight:1.7}}>
+        {meta==null ? '읽는 중…' : meta.count===0
+          ? <span style={{color:'var(--warn-ink)',fontWeight:600}}>아직 비어 있습니다 — 수수료·자체품목코드가 모두 빈칸으로 나갑니다.</span>
+          : <>지금 <b>{meta.count.toLocaleString()}</b>줄 · 마지막으로 바꾼 때 <b>{kstMin(meta.at)}</b>
+              {staleDays!=null && staleDays>=7 && <span style={{color:'var(--warn-ink)',fontWeight:600}}> · {staleDays}일 지났습니다 — 정산 시스템에서 새로 등록한 것이 빠져 있을 수 있습니다</span>}</>}
+      </div>
+      <div style={{fontSize:11.5,color:'var(--sub)',lineHeight:1.65,marginBottom:8}}>
+        정산 시스템에서 판매구분을 <b>«전체»</b> 로 두고 북마크 <b>«📋 수수료표 전체 복사»</b> 를 누른 뒤, 아래 칸에 붙여넣으세요.
+        저장하면 <b>지금 표를 통째로 바꿉니다</b>(정산 시스템에서 지운 등록도 따라 사라집니다).
+      </div>
+      <textarea value={paste} onChange={e=>setPaste(e.target.value)} placeholder="여기에 붙여넣기 (Ctrl+V)"
+        style={{width:'100%',height:110,fontSize:11.5,fontFamily:'monospace',padding:'8px 10px',boxSizing:'border-box',
+          background:'var(--bg)',border:'1px solid var(--border)',color:'var(--text)',borderRadius:7,resize:'vertical'}}/>
+      {parsed && (
+        <div style={{fontSize:12,color:'var(--text)',lineHeight:1.75,margin:'8px 0'}}>
+          읽은 줄 <b>{parsed.ok.length.toLocaleString()}</b>
+          {' · '}{CS_SETTLE_KINDS.filter(k=>summary.k[k]).map(k=>k+' '+summary.k[k].toLocaleString()).join(' · ')}
+          {' · '}오늘 기준 기간 안 {summary.live.toLocaleString()}
+          {parsed.bad.length>0 && (
+            <div style={{color:'var(--warn-ink)'}}>
+              ⚠ 못 읽은 줄 {parsed.bad.length} — 저장하지 않습니다 (예: {parsed.bad.slice(0,2).join(' / ')})</div>)}
+        </div>
+      )}
+      <div style={{display:'flex',gap:8,marginTop:6}}>
+        <button disabled={!parsed || !parsed.ok.length || busyFee} onClick={saveFee}
+          style={btn(true, !parsed || !parsed.ok.length || busyFee)}>{busyFee?'저장 중…':'수수료표 바꾸기'}</button>
+        {paste && <button onClick={()=>setPaste('')} style={btn(false,false)}>지우기</button>}
+      </div>
+    </div>
+  );
+}
+
 function CsSettingsPage({currentUserEmail, role}){
   const isMaster = role==='master';
   const TABS = [
@@ -26938,6 +27228,7 @@ function CsSettingsPage({currentUserEmail, role}){
     {id:'stage', label:'상태 권한'},
     {id:'delete',label:'삭제 권한'},
     {id:'cafe24',label:'카페24 연동'},
+    {id:'settle',label:'정산 양식'},
   ];
   const [tab,setTab] = useState('macro');
 
@@ -26969,6 +27260,7 @@ function CsSettingsPage({currentUserEmail, role}){
       {tab==='stage'  && <CsStageRoleSettings currentUserEmail={currentUserEmail}/>}
       {tab==='delete' && <CsDeleteRoleSettings currentUserEmail={currentUserEmail}/>}
       {tab==='cafe24' && <CsCafe24Settings currentUserEmail={currentUserEmail}/>}
+      {tab==='settle' && <CsSettleSettings currentUserEmail={currentUserEmail}/>}
     </div>
   );
 }
@@ -29738,6 +30030,9 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
         refund_account: f.refund_account ? String(f.refund_account).replace(/\s/g,'') : null,
         cost_bearer: f.cost_bearer || null,
         settle_fee: money(f.settle_fee), settle_shipping_fee: money(f.settle_shipping_fee),
+        // ★ 정산 양식이 수수료표를 맞추는 두 값(2026-11-30) — 카페24 조회값 그대로(접수 시점 고정).
+        variant_code: it.variant_code || (it.cafe24||{}).variant_code || null,
+        order_date: it.order_date || (it.cafe24||{}).order_date || null,
         stage: st, recheck_at: recheck, group_key: gkey,
         // ★★ 앞 티켓은 **품목마다** 다르다(2026-09-16) — -01 의 1차와 -02 의 1차가
         //   서로 다른 티켓일 수 있다. 하나로 들고 있으면 그중 하나가 틀린 이음이 된다.
@@ -38285,6 +38580,11 @@ const CS_ACTION_DEFS = [
   {id:'csTickets.delete', menu:'CS 관리', label:'티켓 삭제', guard:'db', editor:'csSettings',
    hint:'티켓 목록·상세의 [🗑 삭제] — 묶음은 통째로 · 되돌릴 수 없다 · 고치는 곳은 CS 관리 › 설정 › 삭제 권한',
    base:['master','manager']},
+  // ★ 정산 양식 내려받기(2026-11-30 · 제니: [정산 대기] 칩에서만 · 보이는 권한도 설정 · 기본 운영팀만).
+  //   읽기만 하는 단추라 DB 가 막을 «쓰기» 가 없다 → guard 'ui'(화면이 감춘다). 고치는 곳은 CS 설정 › 정산 양식.
+  {id:'csTickets.settleExport', menu:'CS 관리', label:'정산 양식 내려받기', guard:'ui', editor:'csSettings',
+   hint:'티켓 목록 [정산 대기] 칩의 [⬇ 정산 양식] — 고치는 곳은 CS 관리 › 설정 › 정산 양식',
+   base:['master']},
   {id:'entry.delete', menu:'데이터 입력', label:'데이터 삭제', guard:'db',
    hint:'[데이터 내역] 의 [삭제] — 그 날짜의 일일·상담원 기록이 함께 지워진다',
    base:['master','manager']},
@@ -39322,9 +39622,10 @@ function CsActionRoles({currentUserEmail, card, head, onSaved}){
                           <span style={{fontSize:9,fontWeight:700,letterSpacing:'.03em',
                             padding:'1px 5px',borderRadius:4,whiteSpace:'nowrap',
                             border:'1px solid '+(d.guard==='fn' ? 'rgba(246,173,9,.5)'
+                                                : d.guard==='ui' ? 'var(--border)'
                                                                 : 'rgba(34,211,160,.45)'),
-                            color: d.guard==='fn' ? 'var(--warn-ink)' : 'var(--ok-ink)'}}>
-                            {d.guard==='fn' ? '발송 창구' : 'DB'}</span>
+                            color: d.guard==='fn' ? 'var(--warn-ink)' : d.guard==='ui' ? 'var(--sub)' : 'var(--ok-ink)'}}>
+                            {d.guard==='fn' ? '발송 창구' : d.guard==='ui' ? '화면' : 'DB'}</span>
                         </div>
                         <div style={{fontSize:10,color:'var(--sub)',marginTop:1}}>{d.hint}</div>
                       </td>
@@ -40943,6 +41244,7 @@ function App() {
           sort={v.sort} setSort={setTvField(k,'sort')}
           canRefund={canMenu('refunds') && canAction('refunds.create')}
           canDelete={canAction('csTickets.delete')}
+          canSettleExport={canAction('csTickets.settleExport')}
           onNew={()=>navigateTo('csNew')} goTicket={openTicket}
           goDraft={ids=>{ const t = navigateTo('csDraft'); if(t) setTv(t,{draftIds:ids}); }}/>:<NoAccessPage/>)}
         {p==='csDraft'&&(canMenu('csDraft')?<CsSupplierDraftPage ids={v.draftIds}
