@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261130c_tk_refund_req_icon -->
+<!-- (2026-11-30) 🎫 티켓 목록 «환불 요청 여부» 열 — 화면은 T → ✅ · F → -(제니). 엑셀(CSV) 다운로드는 그대로 T / F. SQL 없음. ★ dev 전용. -->
 <!-- v20261130b_refund_no_order -->
 <!-- (2026-11-30) 💸 주문번호 없는 «환불» 티켓(제니) — 티켓 등록에서 방향이 «환불» 이면 «문의» 처럼 주문번호 없이 등록된다 · 상품은 비워도 된다(문의는 그대로 상품 필수) · 고객 이름·연락처는 사람이 적는다. 그 티켓을 환불 관리로 넘길 수 있다 → 🔴 SQL `sql/refund_no_order.sql`(refunds.order_id not null 풀기)을 운영에 «먼저». 환불 목록은 «주문번호 없음» 으로 보이고 같은 주문 묶음에서 빠진다(원래 규칙) · 환불 수정 창은 처음부터 주문번호가 있던 건만 주문번호 필수. 환불 관리 [환불 추가] 직접 등록은 그대로 주문번호 필수. ★ dev 전용. -->
 <!-- v20261130a_tk_new_no_autopick -->
@@ -20875,11 +20877,11 @@ const CS_COLS = {
               sv:(t)=>t.refund_account||''},
   // ★ «환불 요청 여부»(제니 2026-11-27) — 티켓에서 [계좌 환불]로 환불 관리에 넘겼으면 T, 아니면 F.
   //   근거는 refund_id(넘길 때 적는 환불 번호). 환불 건을 나중에 지워도 «요청했다» 는 남는다(FK 없음 · cs_tickets.sql).
-  //   ★ 화면·파일 모두 T/F 그대로 — 빈칸·«—» 로 두지 않는다(F 도 값이다).
+  //   ★ 화면은 ✅ / -(제니 2026-11-30) · 엑셀(CSV)은 T / F 그대로.
   refund_req:{label:'환불요청', plabel:'환불 요청 여부', g:'환불', w:94, align:'center',
               cell:(t)=> t.refund_id!=null
-                ? <span title={'환불 #'+t.refund_id} style={{fontWeight:600}}>T</span>
-                : <span style={{color:'var(--sub)'}}>F</span>,
+                ? <span title={'환불 #'+t.refund_id}>✅</span>
+                : <span style={{color:'var(--sub)'}}>-</span>,
               sv:(t)=>t.refund_id!=null?1:0,
               csv:(t)=>t.refund_id!=null?'T':'F'},
 
