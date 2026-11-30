@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261130d_tk_col_merge -->
+<!-- (2026-11-30) 🎫 티켓 [보기 설정] «합친 열»(제니) — 보이는 열을 끌어 다른 열 «가운데» 에 겹쳐 놓으면 한 열로 합친다(줄 위 가장자리에 놓으면 전처럼 차례만 바뀐다). 화면도 한 열 · 엑셀(CSV)도 한 칸 · 값은 띄어쓰기로 잇는다(예: «변심 환불» · 머리글 «유형 방향»). 셋 이상도 된다 · [나누기] 로 되돌린다 · 정렬은 앞 항목 값. 키 'merge:cs_type+direction' 이 칩 설정에 그대로 저장 — SQL 없음. 공란은 합치지 않는다. ★ dev 전용. -->
 <!-- v20261130c_tk_refund_req_icon -->
 <!-- (2026-11-30) 🎫 티켓 목록 «환불 요청 여부» 열 — 화면은 T → ✅ · F → -(제니). 엑셀(CSV) 다운로드는 그대로 T / F. SQL 없음. ★ dev 전용. -->
 <!-- v20261130b_refund_no_order -->
@@ -21028,16 +21030,60 @@ function csNextBlank(keys){
   });
   return CS_BLANK + (max+1);
 }
+// ── «합친 열» (제니 2026-11-30) ─────────────────────────────────────────────
+// 「보기 설정에서 열을 겹쳐 두면 두 항목이 한 열에 들어가게 — 엑셀 다운 시 한 열로 뽑고 싶다」.
+//   예) 유형 + 방향 → «유형 방향» 한 열 · 값 «변심 환불»(띄어쓰기만 · 제니 고름). 화면도 한 열.
+// ★ 키는 'merge:cs_type+direction' — 설정(cs_list_columns)에 그대로 저장된다(새 SQL 없음).
+// ★ 정의는 CS_COLS 에 «그때 만들어» 넣는다(csMergeDef) — 목록·머리글·너비·정렬·CSV 가 모두
+//   CS_COLS[k] 를 읽으므로, 거기 있으면 한 군데도 따로 고치지 않아도 된다.
+//   ★ 다만 [보기 설정] 의 «안 보이는 열» 후보(pool)에서는 뺀다 — 합친 열은 고르는 것이 아니라 만드는 것이다.
+// ★ 정렬은 «앞 항목» 값으로 한다. 엑셀 값은 빈 항목을 건너뛰고 띄어쓰기로 잇는다.
+const CS_MERGE = 'merge:';
+const csIsMerge = (k)=> String(k).indexOf(CS_MERGE)===0;
+const csMergeParts = (k)=> String(k).slice(CS_MERGE.length).split('+').filter(Boolean);
+const csMergeKey = (parts)=> CS_MERGE + parts.join('+');
+function csMergeDef(k){
+  if(CS_COLS[k]) return CS_COLS[k];
+  const ps = csMergeParts(k).filter(p=>CS_COLS[p] && !csIsMerge(p));
+  if(ps.length<2) return null;
+  const cs = ps.map(p=>CS_COLS[p]);
+  const def = {
+    label:  cs.map(c=>c.label).join(' '),
+    plabel: cs.map(c=>c.plabel||c.label).join(' '),
+    g: '합친 열', merged: ps,
+    w: Math.min(320, cs.reduce((s,c)=>s+(c.w||110),0) - 8*(cs.length-1)),
+    minw: Math.max.apply(null, cs.map(c=>c.minw||0)),
+    cell: (t)=><span style={{display:'inline-flex',flexWrap:'wrap',alignItems:'center',columnGap:5,rowGap:2}}>
+      {cs.map((c,i)=><React.Fragment key={ps[i]}>{c.cell(t)}</React.Fragment>)}</span>,
+    sv: cs[0].sv,
+    csv: (t)=> ps.map(p=>csCsvVal(p,t)).filter(v=>v!=='' && v!=null).join(' '),
+  };
+  CS_COLS[k] = def;
+  return def;
+}
 function csExpandCols(keys){
   const out = [];
   (keys||[]).forEach(k=>{
     // ★ 공란은 «모르는 열» 이 아니다 — 갈음표를 거치지 않고 그대로 지나간다.
     if(csIsBlank(k)){ if(out.indexOf(k)<0) out.push(k); return; }
+    // ★ 합친 열 — 안의 항목도 옛 키 갈음을 거친다. 남은 항목이 하나면 그냥 그 열로 선다.
+    if(csIsMerge(k)){
+      const ps = [];
+      csMergeParts(k).forEach(p=>(CS_COL_ALIAS[p]||[p]).forEach(x=>{
+        if(CS_COLS[x] && !csIsMerge(x) && ps.indexOf(x)<0) ps.push(x); }));
+      if(ps.length===1){ if(out.indexOf(ps[0])<0) out.push(ps[0]); return; }
+      if(ps.length<2) return;
+      const mk = csMergeKey(ps);
+      if(csMergeDef(mk) && out.indexOf(mk)<0) out.push(mk);
+      return;
+    }
     (CS_COL_ALIAS[k] || [k]).forEach(x=>{
       if(CS_COLS[x] && out.indexOf(x)<0) out.push(x);
     });
   });
-  return CS_COLS_HEAD.some(k=>out.indexOf(k)>=0) ? out : CS_COLS_HEAD.concat(out);
+  // ★ 번호·등록이 «합친 열 안» 에 있어도 있는 것으로 센다 — 안 세면 앞머리로 한 번 더 붙는다.
+  const has = (h)=> out.some(k=> k===h || (csIsMerge(k) && csMergeParts(k).indexOf(h)>=0));
+  return CS_COLS_HEAD.some(has) ? out : CS_COLS_HEAD.concat(out);
 }
 
 // 이메일에서 앞부분만 — 목록에서 전체 주소는 자리만 먹는다.
@@ -32752,9 +32798,31 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
   const [drag,setDrag]   = useState(null);
   const [over,setOver]   = useState(null);
   const endDrag = ()=>{ setArmed(null); setDrag(null); setOver(null); };
+  // ★★ 합치기(제니 2026-11-30) — 줄의 «위 가장자리» 에 놓으면 그 앞에 끼우고(전과 같다),
+  //   줄의 «가운데» 에 겹쳐 놓으면 그 열에 합친다. 놓을 자리는 over={k, mode} 로 알린다.
+  //   ★ 공란은 합치지 않는다(파일에만 있는 빈 칸이라 합칠 값이 없다).
+  const canMerge = (a,b)=> !!(a && b && a!==b && !csIsBlank(a) && !csIsBlank(b));
+  const partsOf = (k)=> csIsMerge(k) ? csMergeParts(k) : [k];
+  const mergeOn = (targetId)=>{
+    if(!canMerge(drag,targetId)){ endDrag(); return; }
+    const tp = partsOf(targetId);
+    const mk = csMergeKey(tp.concat(partsOf(drag).filter(x=>tp.indexOf(x)<0)));
+    csMergeDef(mk);
+    setOrder(p=> p.filter(x=>x!==drag).map(x=> x===targetId ? mk : x));
+    endDrag();
+  };
+  // [나누기] — 합친 자리에 안의 항목을 차례대로 다시 세운다.
+  const unmerge = (k)=> setOrder(p=>{
+    const i = p.indexOf(k); if(i<0) return p;
+    const ps = csMergeParts(k).filter(x=>p.indexOf(x)<0);
+    return p.slice(0,i).concat(ps, p.slice(i+1));
+  });
 
-  const pool = Object.keys(CS_COLS);
-  const off  = pool.filter(k=>order.indexOf(k)<0);
+  // ★ 합친 열(merge:)은 후보가 아니다 — 그 «안» 에 든 항목도 이미 보이는 것이라 후보에서 뺀다.
+  const pool = Object.keys(CS_COLS).filter(k=>!csIsMerge(k));
+  const inMerge = {};
+  order.forEach(k=>{ if(csIsMerge(k)) csMergeParts(k).forEach(p=>{ inMerge[p]=1; }); });
+  const off  = pool.filter(k=>order.indexOf(k)<0 && !inMerge[k]);
   // ★★ «안 보이는 열» 만 묶어서 보여 준다 — 티켓 ① 영역의 뎁스 이름 그대로다
   //   (제니 2026-09-04에 열이 일곱에서 스물몇 개로 늘었다). 한 줄로 늘어놓으면
   //   아는 이름도 못 찾는다. «보이는 열» 은 묶지 않는다 — 그쪽은 차례 자체가 뜻이라
@@ -32772,6 +32840,7 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
   const toggle = (k)=> setOrder(p=> p.indexOf(k)>=0 ? p.filter(x=>x!==k) : p.concat([k]));
 
   const dropOn = (targetId)=>{
+    if(over && over.k===targetId && over.mode==='merge'){ mergeOn(targetId); return; }
     if(!drag || drag===targetId){ endDrag(); return; }
     setOrder(p=>{
       const rest = p.filter(x=>x!==drag);
@@ -32791,7 +32860,7 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
     // ★ 다만 «없앤 열»(CS_COL_ALIAS)은 다시 담지 않는다 — 그건 모르는 키가 아니라
     //   이미 다른 열로 갈음한 키다. 그대로 담으면 저장할 때마다 되살아난다.
     const mineOld = Array.isArray(saved[chip]) ? saved[chip] : [];
-    const unknown = mineOld.filter(k=>!CS_COLS[k] && !CS_COL_ALIAS[k]);
+    const unknown = mineOld.filter(k=>!CS_COLS[k] && !CS_COL_ALIAS[k] && !csIsMerge(k));
     const out = {...saved, [chip]: order.concat(unknown)};
     setBusy(true);
     const ok = await csSaveSetting('cs_list_columns', out, currentUserEmail);
@@ -32803,15 +32872,22 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
   };
 
   const chipRow = (k, on)=>{
-    const isOver = over===k && drag && drag!==k;
+    const isOver  = !!(over && over.k===k && drag && drag!==k);
+    const isMove  = isOver && over.mode==='move';
+    const isMerge = isOver && over.mode==='merge';
     return (
       <div key={k}
-        onDragOver={on ? (e)=>{ if(drag && drag!==k){ e.preventDefault(); setOver(k); } } : undefined}
-        onDragLeave={on ? ()=>setOver(o=>o===k?null:o) : undefined}
+        onDragOver={on ? (e)=>{ if(drag && drag!==k){ e.preventDefault();
+          // ★ 줄의 위 40% = 앞에 끼우기 · 나머지 = 겹쳐서 합치기(공란이 끼면 끼우기만)
+          const r = e.currentTarget.getBoundingClientRect();
+          const mode = (e.clientY - r.top) < r.height*0.4 || !canMerge(drag,k) ? 'move' : 'merge';
+          if(!over || over.k!==k || over.mode!==mode) setOver({k, mode}); } } : undefined}
+        onDragLeave={on ? ()=>setOver(o=>o && o.k===k ? null : o) : undefined}
         onDrop={on ? (e)=>{ e.preventDefault(); dropOn(k); } : undefined}
         style={{display:'flex',alignItems:'center',gap:7,padding:'5px 7px',borderRadius:6,
           background: drag===k ? P.dragBg : 'transparent',
-          borderTop:'2px solid '+(isOver ? 'var(--accent)' : 'transparent')}}>
+          outline: isMerge ? '2px dashed var(--accent)' : 'none', outlineOffset:-2,
+          borderTop:'2px solid '+(isMove ? 'var(--accent)' : 'transparent')}}>
         {on ? (
           <span title="끌어서 차례를 바꿉니다"
             draggable={armed===k}
@@ -32827,7 +32903,25 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
             상태가 하나 더 생긴다.
             ★ 차례는 다른 열과 똑같이 끌어서 바꾼다(위 손잡이를 그대로 쓴다) —
               몇 번째에 빈 칸이 들어갈지가 이 기능의 전부다. */}
-        {csIsBlank(k) ? (
+        {isMerge ? (
+          <span style={{fontSize:11.5,color:'var(--accent)',fontWeight:700,flex:1,minWidth:0,
+            overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+            여기에 합치기 · {[k,drag].map(x=>{ const c=CS_COLS[x]||{}; return c.plabel||c.label||x; }).join(' + ')}</span>
+        ) : csIsMerge(k) ? (
+          /* ★ 합친 열 — 끄기 대신 [나누기](합친 자리에 항목을 되돌린다). 끄려면 나눈 뒤 끈다. */
+          <div style={{display:'flex',alignItems:'center',gap:6,flex:1,minWidth:0}}>
+            <span style={{fontSize:11.5,color:'var(--text)',flex:1,minWidth:0,
+              overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}
+              title="한 열로 합쳤습니다 · 엑셀에도 한 칸(띄어쓰기로 이어서)">
+              {csMergeParts(k).map((p,i)=>(
+                <React.Fragment key={p}>{i>0 && <span style={{color:'var(--accent)',fontWeight:700}}> + </span>}
+                  {(CS_COLS[p]||{}).plabel || (CS_COLS[p]||{}).label || p}</React.Fragment>))}</span>
+            <button onClick={()=>unmerge(k)}
+              style={{padding:'1px 7px',borderRadius:5,fontSize:10,fontFamily:'inherit',
+                cursor:'pointer',background:'transparent',
+                border:'1px solid var(--border)',color:'var(--sub)'}}>나누기</button>
+          </div>
+        ) : csIsBlank(k) ? (
           <div style={{display:'flex',alignItems:'center',gap:6,flex:1,minWidth:0}}>
             <span style={{fontSize:11.5,color:'var(--sub)',fontStyle:'italic',
               overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>
@@ -32898,7 +32992,7 @@ function CsColumnSettings({chip, chipLabel, settings, setSettings, currentUserEm
 
         <div style={{maxHeight:340,overflowY:'auto',margin:'0 -3px'}}>
           <div style={{fontSize:9.5,color:'var(--sub)',letterSpacing:'.06em',
-            padding:'0 7px 3px'}}>보이는 열 · 끌어서 차례</div>
+            padding:'0 7px 3px'}}>보이는 열 · 끌어서 차례 · 다른 열에 겹쳐 놓으면 한 열로 합치기</div>
           {order.length===0 ? (
             <div style={{fontSize:10.5,color:'var(--sub)',padding:'6px 7px'}}>
               고른 열이 없습니다 — 아래에서 켜 주세요.</div>
