@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201l_fee_last_red -->
+<!-- (2026-12-01 l) 💰 정산 관리 ② «마지막으로 바꾼 때» → «최종 반영 시점» · 빨강(--red-ink · 두 모드 토큰) 굵게(제니 · 눈에 띄게). SQL 없음. -->
 <!-- v20261201k_fee_kind_checks -->
 <!-- (2026-12-01 k) 💰 정산 관리 ③ 수수료표 목록 «판매구분» 을 고르기 상자 → 체크 넷(위탁·사입·선매입·PB · 여러 개 · 안 고르면 전체 · 위탁은 표시 없음 포함)(제니). [⬇ 엑셀] 도 같은 조건. SQL 없음. -->
 <!-- v20261201j_settle_note_break -->
@@ -27601,7 +27603,7 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
       <div style={{fontSize:12,color:'var(--text)',marginBottom:8,lineHeight:1.7}}>
         {meta==null ? '읽는 중…' : meta.count===0
           ? <span style={{color:'var(--warn-ink)',fontWeight:600}}>아직 비어 있습니다 — 수수료·자체품목코드가 모두 빈칸으로 나갑니다.</span>
-          : <>지금 <b>{meta.count.toLocaleString()}</b>줄 · 마지막으로 바꾼 때 <b>{kstMin(meta.at)}</b>
+          : <>지금 <b>{meta.count.toLocaleString()}</b>줄 · <span data-fee-last style={{color:'var(--red-ink)',fontWeight:700}}>최종 반영 시점 {kstMin(meta.at)}</span>
               {staleDays!=null && staleDays>=7 && <span style={{color:'var(--warn-ink)',fontWeight:600}}> · {staleDays}일 지났습니다 — 정산 시스템에서 새로 등록한 것이 빠져 있을 수 있습니다</span>}</>}
       </div>
       <div style={{fontSize:11.5,color:'var(--sub)',lineHeight:1.65,marginBottom:8}}>
