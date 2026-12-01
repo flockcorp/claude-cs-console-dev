@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201e_refund_done_msg_always -->
+<!-- (2026-12-01 e) 💸 환불 완료 → 티켓 «환불이 완료되었습니다» 이력을 단계와 상관없이 연결된 티켓 모두에 남긴다(제니 · 운영 #1114 가 이미 «정산 대기» 라 빠졌다). 상태 옮기기는 그대로 «환불 대기» 만. SQL 없음. -->
 <!-- v20261201d_tk_chip_drag -->
 <!-- (2026-12-01 d) 🎫 칩 끌어서 차례 바꾸기(제니 · 운영팀만 · 모두에게 같게) — cs_chip_favs 에 order 를 함께 담는다({ids, order}). 칩 위 왼쪽/오른쪽 반 = 앞/뒤 · 줄 끝(빈자리·«전체»·[+N]) = 그 줄 끝 · 줄을 넘으면 즐겨찾기도 바뀜(첫 줄로 = 켬 · 둘째 줄로 = 끔). «전체» 는 늘 끝(못 끈다). 새로 만든 칩은 차례 뒤 원래 자리. -->
 <!-- (2026-12-01 c) 🎫 즐겨찾기 별 끝이 잘렸다(제니) — 별 둘레를 넓히고(viewBox 0 -0.48 24 24 · 12px) overflow 를 열었다. -->
@@ -8494,23 +8496,31 @@ async function csTicketsOnRefundDone(refundIds, actor){
   const {data, error} = await sb.from('cs_tickets')
     .select('id,main_ticket_id,stage,refund_id').in('refund_id', ids);
   if(error){ console.error('[환불→티켓] 조회 실패:', error); return 0; }
-  const targets = (data||[]).filter(t=>t.stage==='refund');
-  if(!targets.length) return 0;
+  // ★★ 2026-12-01 제니 — «상태는 환불 대기일 때만 바꾸고, 메시지는 상태와 상관없이 늘 남긴다».
+  //   운영 #1114: 환불 요청 16초 뒤 사람이 «정산 대기» 로 옮겨 둔 티켓이라 완료 때 메시지까지 건너뛰었다.
+  //   → 상태 옮기기는 그대로 «환불 대기» 만(사람의 판단을 덮지 않는다) · 이력은 연결된 티켓 모두에.
+  const linked = data||[];
+  if(!linked.length) return 0;
+  const targets = linked.filter(t=>t.stage==='refund');
   const tids = targets.map(t=>t.id);
-  const {error:e1} = await sb.from('cs_tickets')
-    .update({stage:'refunded', updated_by: actor || 'unknown'}).in('id', tids);
-  if(e1){
-    console.error('[환불→티켓] 상태 변경 실패:', e1);
-    toast('환불은 완료됐지만 CS 티켓 상태를 못 바꿨습니다 — 티켓에서 직접 옮겨 주세요.','warn');
-    return 0;
+  let moved = false;
+  if(tids.length){
+    const {error:e1} = await sb.from('cs_tickets')
+      .update({stage:'refunded', updated_by: actor || 'unknown'}).in('id', tids);
+    if(e1){
+      console.error('[환불→티켓] 상태 변경 실패:', e1);
+      toast('환불은 완료됐지만 CS 티켓 상태를 못 바꿨습니다 — 티켓에서 직접 옮겨 주세요.','warn');
+    } else moved = true;
   }
-  const {error:e2} = await sb.from('cs_ticket_events').insert(targets.map(t=>({
+  const {error:e2} = await sb.from('cs_ticket_events').insert(linked.map(t=>({
     ticket_id: t.id, side:'시스템', action:'환불완료',
     actor: actor || 'unknown', note:'환불이 완료되었습니다.',
   })));
-  // 상태는 이미 바뀌었다 — 그 사실과 «기록만 빠졌다» 를 함께 말한다.
-  csEventFail(e2, '티켓 '+tids.length+'건을 «환불 완료» 로 옮겼지만 이력이 남지 않았습니다.');
-  return tids.length;
+  // 상태는 이미 바뀌었을 수 있다 — 그 사실과 «기록만 빠졌다» 를 함께 말한다.
+  csEventFail(e2, moved
+    ? '티켓 '+tids.length+'건을 «환불 완료» 로 옮겼지만 이력이 남지 않았습니다.'
+    : '환불은 완료됐지만 연결된 티켓 '+linked.length+'건에 «환불 완료» 이력이 남지 않았습니다.');
+  return moved ? tids.length : 0;
 }
 
 // ★★ 환불 «완료» 를 되돌릴 때는 **티켓 상태를 되돌리지 않는다**(제니 2026-09-09 결정).
