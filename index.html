@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201j_settle_note_break -->
+<!-- (2026-12-01 j) 💰 정산 관리 맨 위 안내 «정산 양식 —» 문단을 마침표에서 줄바꿈(제니). 글만 바꿈 · SQL 없음. -->
 <!-- v20261201i_fee_bookmark_page -->
 <!-- (2026-12-01 i) 💰 수수료표 북마크 설치 페이지를 콘솔 주소에(제니 · 메뉴얼 29쪽 단추로 다른 사람도 설치) — fee-bookmark.html(백업 저장소 tools/make_fee_bookmarklet.js 가 만든다 · 읽기만 하는 북마크 · 비밀값·외부 주소 없음). 정산 관리 ② 안내에 «설치 페이지 열기» 링크. ★ promote.js 는 index.html 만 옮긴다 → 운영엔 fee-bookmark.html 을 따로 복사. SQL 없음. -->
 <!-- v20261201h_chip_favs_per_account -->
@@ -27557,7 +27559,7 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
       <div style={{maxWidth:'max(680px, 62%)'}}>
       <CsSetNote>
         <b>정산 양식</b> — 티켓 목록 <b>[정산 대기]</b> 칩의 <b>[⬇ 정산 양식]</b> 은 정산 시스템 «수기 반영» 양식(26칸) 그대로 내려받습니다.
-        수수료(M)와 자체품목코드(V)는 아래 <b>수수료표</b>에서 <b>품목코드 + 주문일</b>로 찾아 넣습니다.
+        <br/>수수료(M)와 자체품목코드(V)는 아래 <b>수수료표</b>에서 <b>품목코드 + 주문일</b>로 찾아 넣습니다.
         <br/>★ 수수료: % 는 숫자만(«21») · 원은 등록 금액 그대로 «원» 을 붙입니다(상품금액이 차감이면 « -7670원» 처럼 마이너스 앞 한 칸) · 상품금액이 0 이면 비웁니다.
         <br/>★ 자체품목코드: 사입 flock03 · 선매입 flock01 · PB flock02 · 위탁은 비웁니다.
       </CsSetNote>
