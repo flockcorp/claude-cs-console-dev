@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201k_fee_kind_checks -->
+<!-- (2026-12-01 k) 💰 정산 관리 ③ 수수료표 목록 «판매구분» 을 고르기 상자 → 체크 넷(위탁·사입·선매입·PB · 여러 개 · 안 고르면 전체 · 위탁은 표시 없음 포함)(제니). [⬇ 엑셀] 도 같은 조건. SQL 없음. -->
 <!-- v20261201j_settle_note_break -->
 <!-- (2026-12-01 j) 💰 정산 관리 맨 위 안내 «정산 양식 —» 문단을 마침표에서 줄바꿈(제니). 글만 바꿈 · SQL 없음. -->
 <!-- v20261201i_fee_bookmark_page -->
@@ -27302,7 +27304,10 @@ function CsSettleFeeList({tick}){
   const today = kstDay(new Date().toISOString());
   const [from,setFrom] = useState(today.slice(0,8)+'01');
   const [to,setTo]     = useState(today);
-  const [kind,setKind] = useState('');           // '' = 전부 · '위탁'(표시 없음 포함) · 사입 · 선매입 · PB
+  // ★ 판매구분은 체크로 여러 개(제니 2026-12-01) — 아무것도 안 고르면 전부 · '위탁' 은 표시 없음('') 도 함께.
+  const [kinds,setKinds] = useState([]);
+  const kindKey = kinds.join('|');
+  const toggleKind = (k)=> setKinds(p=> p.indexOf(k)>=0 ? p.filter(x=>x!==k) : CS_SETTLE_KINDS.filter(x=>x===k || p.indexOf(x)>=0));
   const [q,setQ]       = useState('');
   const [qIn,setQIn]   = useState('');
   const [page,setPage] = useState(0);
@@ -27310,14 +27315,13 @@ function CsSettleFeeList({tick}){
   const [opts,setOpts] = useState({});           // variant_code → 옵션 글
   const [doneP,setDoneP] = useState({});         // product_code → 카페24 에 물어봤다(없는 품목은 «—»)
   const optTried = useRef({});                   // product_code → true(이미 물었다)
-  useEffect(()=>{ setPage(0); },[from,to,kind,q]);
+  useEffect(()=>{ setPage(0); },[from,to,kindKey,q]);
   // 같은 조건을 목록과 내려받기가 함께 쓴다(두 곳에 따로 적으면 언젠가 갈린다).
   const query = (withCount)=>{
     let qr = sb.from('settle_fee_rules')
       .select('variant_code,product_code,supplier_name,product_name,kind,fee_type,fee_amount,start_date,end_date', withCount?{count:'exact'}:undefined)
       .lte('start_date', to).gte('end_date', from);
-    if(kind==='위탁') qr = qr.in('kind',['','위탁']);
-    else if(kind) qr = qr.eq('kind', kind);
+    if(kinds.length) qr = qr.in('kind', kinds.indexOf('위탁')>=0 ? kinds.concat(['']) : kinds);
     const s = q.trim().replace(/[%,()]/g,' ').trim();
     if(s) qr = qr.or('supplier_name.ilike.%'+s+'%,product_name.ilike.%'+s+'%,variant_code.ilike.%'+s+'%,product_code.ilike.%'+s+'%');
     return qr.order('supplier_name').order('product_code').order('variant_code').order('start_date');
@@ -27349,7 +27353,7 @@ function CsSettleFeeList({tick}){
     }
     // 상품 표에 없거나 주소에 상품번호가 없는 것도 «물어봤다» 로 둔다(영원히 «…» 로 남지 않게)
     if(live) setDoneP(d=>{ const n = {...d}; pcs.forEach(p=>{ n[p] = true; }); return n; });
-  })(); return ()=>{ live = false; }; },[from,to,kind,q,page,tick,pageSize]);
+  })(); return ()=>{ live = false; }; },[from,to,kindKey,q,page,tick,pageSize]);
 
   // 엑셀(CSV) — 지금 조건에 맞는 줄 «전부» · 옵션명 포함(이미 읽은 것은 다시 안 묻는다).
   const download = async ()=>{
@@ -27392,10 +27396,13 @@ function CsSettleFeeList({tick}){
         <input type="date" value={from} onChange={e=>setFrom(e.target.value)} style={inp}/>
         <span style={{color:'var(--sub)'}}>~</span>
         <input type="date" value={to} onChange={e=>setTo(e.target.value)} style={inp}/>
-        <select value={kind} onChange={e=>setKind(e.target.value)} style={inp}>
-          <option value="">판매구분 전체</option>
-          {CS_SETTLE_KINDS.map(k=><option key={k} value={k}>{k}</option>)}
-        </select>
+        <span style={{fontSize:11.5,color:'var(--sub)',marginLeft:6}}>판매구분</span>
+        {CS_SETTLE_KINDS.map(k=>(
+          <label key={k} data-fee-kind={k} style={{display:'inline-flex',alignItems:'center',gap:4,fontSize:12,color:'var(--text)',
+            cursor:'pointer',userSelect:'none',whiteSpace:'nowrap'}}>
+            <input type="checkbox" checked={kinds.indexOf(k)>=0} onChange={()=>toggleKind(k)}
+              style={{width:14,height:14,margin:0,accentColor:'#5B8DEF',cursor:'pointer'}}/>{k}</label>))}
+        <span style={{fontSize:10.5,color:'var(--sub)',marginRight:6}}>{kinds.length ? '' : '(안 고르면 전체)'}</span>
         <input value={qIn} onChange={e=>setQIn(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') setQ(qIn); }}
           placeholder="공급사 · 상품명 · 코드 (Enter)" style={{...inp, width:200}}/>
         <span style={{fontSize:11.5,color:'var(--sub)',marginLeft:'auto'}}>
