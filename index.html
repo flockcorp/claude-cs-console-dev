@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201f_tk_filter_channel -->
+<!-- (2026-12-01 f) 🎫 티켓 목록 필터에 «소통 채널»(제니) — 메일·네이트온·카카오톡(+미설정). 채널은 공급사에 있어(suppliers.channel) 공급사 이름 → 채널 표를 한 번 읽어 거른다. 탭이 기억한 옛 필터엔 channel 이 없어 (flt.channel||[]) 로 읽는다. SQL 없음. -->
 <!-- v20261201e_refund_done_msg_always -->
 <!-- (2026-12-01 e) 💸 환불 완료 → 티켓 «환불이 완료되었습니다» 이력을 단계와 상관없이 연결된 티켓 모두에 남긴다(제니 · 운영 #1114 가 이미 «정산 대기» 라 빠졌다). 상태 옮기기는 그대로 «환불 대기» 만. SQL 없음. -->
 <!-- v20261201d_tk_chip_drag -->
@@ -23170,7 +23172,7 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
 }
 
 // ★ 티켓 목록 필터의 «빈 값» — App 이 처음 값으로도 쓴다(2026-11-10).
-const CS_FILTER0 = {assignee:[], supplier:[], stage:[], cs_type:[], direction:[], from:'', to:''};
+const CS_FILTER0 = {assignee:[], supplier:[], channel:[], stage:[], cs_type:[], direction:[], from:'', to:''};
 function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canSettleExport=false, onNew, goTicket, goDraft,
                        chip, setChip, flt:fltP, setFlt:setFltP, sort:sortP, setSort:setSortP}){
   // ★ 2026-11-26 제니 «목록 화면에 올 때마다 깜빡이듯 움직인다» — 상세 갔다 오거나 탭을 새로 열 때마다
@@ -23590,12 +23592,25 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   const flt = fltP || fltL;
   const setFlt = setFltP || setFltL;
   const setF2 = (k,v)=> setFlt(p=>({...p,[k]:v}));
-  const fltOn = flt.assignee.length||flt.supplier.length||flt.stage.length||
+  // ★ 2026-12-01 «소통 채널» 필터(제니) — 채널은 티켓이 아니라 «공급사» 에 있다(suppliers.channel).
+  //   공급사 이름 → 채널 표를 한 번 읽어 둔다. 못 읽으면 표가 비어 «미설정» 으로만 걸린다(목록은 그대로).
+  //   ★ 탭이 기억해 둔 옛 필터엔 channel 이 없다 → 늘 (flt.channel||[]) 로 읽는다.
+  const [supChan,setSupChan] = useState(null);
+  useEffect(()=>{ (async()=>{
+    const {data,error} = await sb.from('suppliers').select('name,channel');
+    if(error){ console.warn('[소통 채널] 공급사 조회 실패:', error.message); setSupChan({}); return; }
+    const m = {}; (data||[]).forEach(r=>{ if(r && r.name) m[r.name] = r.channel || 'none'; });
+    setSupChan(m);
+  })(); },[]);
+  const chanOf = (t)=> (supChan && t.supplier_name && supChan[t.supplier_name]) || 'none';
+  const fChan = flt.channel || [];
+  const fltOn = flt.assignee.length||flt.supplier.length||fChan.length||flt.stage.length||
                 flt.cs_type.length||flt.direction.length||flt.from||flt.to;
   const hit = (t)=>{
     const some = (arr, v)=> arr.length===0 || arr.indexOf(v||'')>=0;
     if(!some(flt.assignee,  t.assignee))    return false;
     if(!some(flt.supplier,  t.supplier_name)) return false;
+    if(!some(fChan,         chanOf(t)))     return false;
     if(!some(flt.stage,     t.stage))       return false;
     if(!some(flt.cs_type,   t.cs_type))     return false;
     if(!some(flt.direction, t.direction))   return false;
@@ -23665,7 +23680,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
       }
     }
     return out;
-  },[rows,chip,q,sort,flt,settings,srvNow]);   // ★ settings — 칩 상태 설정이 늦게 읽혀도 다시 거른다
+  },[rows,chip,q,sort,flt,settings,srvNow,supChan]);   // ★ settings — 칩 상태 설정이 늦게 읽혀도 다시 거른다
 
   // 열 구성은 «칩마다» 다르다 — 칩마다 보는 목적이 다르기 때문이다.
   const colKeys = useMemo(()=>{
@@ -24045,6 +24060,8 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
           options={CS_STAGES.map(x=>({value:x.id,label:x.label}))}/>
         <CsMulti label="공급사" value={flt.supplier} onChange={v=>setF2('supplier',v)}
           options={optSupplier} width={230}/>
+        <CsMulti label="소통 채널" value={fChan} onChange={v=>setF2('channel',v)}
+          options={['email','nateon','kakao','none'].map(k=>({value:k, label:SUP_CHANNELS[k].icon+' '+SUP_CHANNELS[k].label}))}/>
         <CsMulti label="유형" value={flt.cs_type} onChange={v=>setF2('cs_type',v)}
           options={CS_TYPES.map(x=>({value:x}))}/>
         <CsMulti label="방향" value={flt.direction} onChange={v=>setF2('direction',v)}
