@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201m_fee_kind_rename -->
+<!-- (2026-12-01 m) 💰 판매구분 이름 바뀜(정산 시스템 · 제니): 선매입 → 매입/파트너재고 · PB → 매입/자사재고. 정산 관리 체크·목록·엑셀·안내·정산 양식 자체품목코드 모두 새 이름. 표에 남은 옛 이름 줄은 csSettleKind 로 새 이름처럼 읽고 같이 골라진다. 북마크도 새 표시를 읽게 고침(fee-bookmark.html · 다시 설치해야 함). SQL 없음. -->
 <!-- v20261201l_fee_last_red -->
 <!-- (2026-12-01 l) 💰 정산 관리 ② «마지막으로 바꾼 때» → «최종 반영 시점» · 빨강(--red-ink · 두 모드 토큰) 굵게(제니 · 눈에 띄게). SQL 없음. -->
 <!-- v20261201k_fee_kind_checks -->
@@ -27149,14 +27151,18 @@ function CsDraftTplSettings({currentUserEmail}){
 // ★ 수수료표는 정산 시스템 «상품 품목별 수수료 관리» 사본이다(settle_fee_rules · sql/settle_fee_rules.sql).
 //   북마크(백업 저장소 tools/fee_bookmarklet.js)로 복사해 CS 관리 › 정산 관리 에 붙여넣는다(전체 = 통째로 · 최근 N일 = 그 범위만).
 // ★ 맞추는 기준 = 품목코드(variant_code) + **주문일**(KST 날짜)이 적용기간 안(제니).
-// ★ 판매구분 → 자체품목코드: 사입 flock03 · 선매입 flock01 · PB flock02 · 위탁(표시 없음) 빈칸(제니).
+// ★ 판매구분 → 자체품목코드: 사입 flock03 · 매입/파트너재고(옛 선매입) flock01 · 매입/자사재고(옛 PB) flock02 · 위탁(표시 없음) 빈칸(제니).
 // ★ 수수료: % 는 숫자만(«21» — 숫자만 넣으면 정산 시스템이 % 로 읽는다) ·
 //   원은 «등록 금액 그대로» + '원'(수량 안 곱함 · 11-30 정정) · 상품금액이 음수(차감)면 « -금액원»(마이너스 앞 한 칸) ·
 //   **상품금액이 0 이면 비운다**(제니).
 // ★ R(배송비 정보 칸 = CS 유형)은 «유형 방향»(한 칸 띄움 · 제니). A 는 내려받는 날(KST) 23:59:59. U 는 비운다(안 쓰는 칸 · 제니).
 // ★ G = 옵션(제니 11-30). 옵션·수령인·휴대전화는 티켓 값이 먼저, 비었으면 카페24 조회값(09-02 이전 티켓은 비어 있다).
-const CS_SETTLE_CODE = {'사입':'flock03', '선매입':'flock01', 'PB':'flock02'};
-const CS_SETTLE_KINDS = ['위탁','사입','선매입','PB'];
+// ★ 2026-12-01 정산 시스템 판매구분 이름 바뀜(제니): 선매입 → 매입/파트너재고 · PB → 매입/자사재고.
+//   표에 이미 들어간 옛 이름 줄도 새 이름으로 보이고 같이 골라지게 csSettleKind 로 읽는다(SQL 없음).
+const CS_SETTLE_KIND_OLD = {'선매입':'매입/파트너재고', 'PB':'매입/자사재고'};
+const csSettleKind = (k)=>{ const n = String(k||'').replace(/\s/g,''); return CS_SETTLE_KIND_OLD[n] || n; };
+const CS_SETTLE_CODE = {'사입':'flock03', '매입/파트너재고':'flock01', '매입/자사재고':'flock02'};
+const CS_SETTLE_KINDS = ['위탁','사입','매입/파트너재고','매입/자사재고'];
 const CS_SETTLE_HEAD = ['결제일시(입금확인일)','주문번호','품목번호','품목별 주문번호','운송장번호','주문상품명',
   '상품옵션(기본)','수량','옵션+판매가','상품구매금액','공급가','공급가합','수수료','주문자명','수령인',
   '수령인 휴대전화','수령인 주소(전체)','배송비 정보','배송료','결제수단','상품품목코드','자체품목코드',
@@ -27181,7 +27187,7 @@ function csParseFeeTable(text){
     const c = line.split('\t').map(x=>x.trim());
     if(c.length>=7 && /^P[0-9A-Z]{11}$/.test(c[4])){
       const f = feeOf(c[5]), p = perOf(c[6]);
-      if(f && p) r = {supplier_name:c[0], product_code:c[1], kind:CS_SETTLE_KINDS.indexOf(c[2])>=0?c[2]:'',
+      if(f && p) r = {supplier_name:c[0], product_code:c[1], kind:CS_SETTLE_KINDS.indexOf(csSettleKind(c[2]))>=0?csSettleKind(c[2]):'',
                       product_name:c[3], variant_code:c[4], ...f, ...p};
     } else {
       // 화면을 그냥 긁은 글: «공급사 상품코드 [표시]상품명 품목코드 수수료 기간»
@@ -27189,7 +27195,7 @@ function csParseFeeTable(text){
       if(m){
         const f = feeOf(m[5]), p = perOf(m[6]);
         let kind = '', name = m[3];
-        ['선매입','사입','PB','위탁'].some(k=>{ if(name.indexOf(k)===0){ kind=k; name=name.slice(k.length).trim(); return true; } return false; });
+        ['매입/파트너재고','매입/자사재고','선매입','사입','PB','위탁'].some(k=>{ if(name.indexOf(k)===0){ kind=csSettleKind(k); name=name.slice(k.length).trim(); return true; } return false; });
         if(f && p) r = {supplier_name:m[1], product_code:m[2], kind, product_name:name, variant_code:m[4], ...f, ...p};
       }
     }
@@ -27242,12 +27248,12 @@ async function csSettleBuild(tickets, onStep){
       issues.push({id:t.id, why: !vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다'});
     } else {
       const hit = rules.filter(r=>r.variant_code===vc && r.start_date<=od && od<=r.end_date);
-      const uniq = Array.from(new Set(hit.map(r=>r.kind+'|'+r.fee_type+'|'+Number(r.fee_amount))));
+      const uniq = Array.from(new Set(hit.map(r=>csSettleKind(r.kind)+'|'+r.fee_type+'|'+Number(r.fee_amount))));
       if(uniq.length>1){
         issues.push({id:t.id, why:'수수료표에 기간이 겹치는 줄이 '+uniq.length+'개 — 수수료·자체품목코드를 비웠습니다'});
       } else if(uniq.length===1){
         const r = hit[0];
-        code = CS_SETTLE_CODE[r.kind] || '';
+        code = CS_SETTLE_CODE[csSettleKind(r.kind)] || '';
         if(amt!==0){
           if(r.fee_type==='pct') fee = String(Number(r.fee_amount));
           // ★ 원 = 등록 금액 «그대로»(수량을 곱하지 않는다 · 제니 11-30 정정). 차감(음수)이면 « -금액원» —
@@ -27323,7 +27329,9 @@ function CsSettleFeeList({tick}){
     let qr = sb.from('settle_fee_rules')
       .select('variant_code,product_code,supplier_name,product_name,kind,fee_type,fee_amount,start_date,end_date', withCount?{count:'exact'}:undefined)
       .lte('start_date', to).gte('end_date', from);
-    if(kinds.length) qr = qr.in('kind', kinds.indexOf('위탁')>=0 ? kinds.concat(['']) : kinds);
+    // 옛 이름(선매입·PB)으로 들어간 줄도 함께 걸리게 넓혀서 묻는다.
+    if(kinds.length){ const old = Object.keys(CS_SETTLE_KIND_OLD).filter(o=>kinds.indexOf(CS_SETTLE_KIND_OLD[o])>=0);
+      qr = qr.in('kind', kinds.concat(old, kinds.indexOf('위탁')>=0 ? [''] : [])); }
     const s = q.trim().replace(/[%,()]/g,' ').trim();
     if(s) qr = qr.or('supplier_name.ilike.%'+s+'%,product_name.ilike.%'+s+'%,variant_code.ilike.%'+s+'%,product_code.ilike.%'+s+'%');
     return qr.order('supplier_name').order('product_code').order('variant_code').order('start_date');
@@ -27379,7 +27387,7 @@ function CsSettleFeeList({tick}){
       }
       const head = ['공급사','상품코드','상품명','옵션명','품목코드','판매구분','자체품목코드','수수료','수수료 단위','적용 시작','적용 끝'];
       const body = all.map(r=>[r.supplier_name||'', r.product_code||'', r.product_name||'', known[r.variant_code]||'',
-        r.variant_code, r.kind||'위탁', CS_SETTLE_CODE[r.kind]||'', Number(r.fee_amount), r.fee_type==='pct'?'%':'원',
+        r.variant_code, csSettleKind(r.kind)||'위탁', CS_SETTLE_CODE[csSettleKind(r.kind)]||'', Number(r.fee_amount), r.fee_type==='pct'?'%':'원',
         r.start_date, r.end_date]);
       csCsvDownload('수수료표_'+from.replace(/-/g,'')+'-'+to.replace(/-/g,'')+'.csv', [head].concat(body));
       toast(all.length.toLocaleString()+'줄을 내려받았습니다.','success');
@@ -27440,7 +27448,7 @@ function CsSettleFeeList({tick}){
                   title={opts[r.variant_code]==null && doneP[r.product_code] ? '카페24에 이 품목이 없습니다(옵션을 지웠거나 바뀐 품목)' : undefined}>
                   {opts[r.variant_code]==null ? (doneP[r.product_code] ? '—' : '…') : (opts[r.variant_code] || '—')}</td>
                 <td style={{...csSetTd, fontFamily:'monospace', fontSize:11}}>{r.variant_code}</td>
-                <td style={{...csSetTd, whiteSpace:'nowrap'}}>{r.kind || '위탁'}{CS_SETTLE_CODE[r.kind] ? <span style={{color:'var(--sub)',fontSize:10.5}}> · {CS_SETTLE_CODE[r.kind]}</span> : null}</td>
+                <td style={{...csSetTd, whiteSpace:'nowrap'}}>{csSettleKind(r.kind) || '위탁'}{CS_SETTLE_CODE[csSettleKind(r.kind)] ? <span style={{color:'var(--sub)',fontSize:10.5}}> · {CS_SETTLE_CODE[csSettleKind(r.kind)]}</span> : null}</td>
                 <td style={{...csSetTd, textAlign:'right', fontVariantNumeric:'tabular-nums', whiteSpace:'nowrap'}}>{feeTxt(r)}</td>
                 <td style={{...csSetTd, whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums'}}>{r.start_date} ~ {r.end_date}</td>
               </tr>
@@ -27532,7 +27540,7 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
   const today = kstDay(new Date().toISOString());
   const summary = parsed ? (()=>{
     const k = {}; let live = 0;
-    parsed.ok.forEach(r=>{ const n = r.kind || '위탁'; k[n]=(k[n]||0)+1; if(r.end_date>=today) live++; });
+    parsed.ok.forEach(r=>{ const n = csSettleKind(r.kind) || '위탁'; k[n]=(k[n]||0)+1; if(r.end_date>=today) live++; });
     return {k, live};
   })() : null;
   const saveFee = async ()=>{
@@ -27570,7 +27578,7 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
         <b>정산 양식</b> — 티켓 목록 <b>[정산 대기]</b> 칩의 <b>[⬇ 정산 양식]</b> 은 정산 시스템 «수기 반영» 양식(26칸) 그대로 내려받습니다.
         <br/>수수료(M)와 자체품목코드(V)는 아래 <b>수수료표</b>에서 <b>품목코드 + 주문일</b>로 찾아 넣습니다.
         <br/>★ 수수료: % 는 숫자만(«21») · 원은 등록 금액 그대로 «원» 을 붙입니다(상품금액이 차감이면 « -7670원» 처럼 마이너스 앞 한 칸) · 상품금액이 0 이면 비웁니다.
-        <br/>★ 자체품목코드: 사입 flock03 · 선매입 flock01 · PB flock02 · 위탁은 비웁니다.
+        <br/>★ 자체품목코드: 사입 flock03 · 매입/파트너재고 flock01 · 매입/자사재고 flock02 · 위탁은 비웁니다.
       </CsSetNote>
 
       <div style={{fontSize:13,fontWeight:700,color:'var(--text)',margin:'4px 0 8px'}}>① [⬇ 정산 양식] 을 볼 권한</div>
