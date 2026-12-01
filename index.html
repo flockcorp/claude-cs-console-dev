@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261201c_tk_chip_star_clip -->
+<!-- v20261201d_tk_chip_drag -->
+<!-- (2026-12-01 d) 🎫 칩 끌어서 차례 바꾸기(제니 · 운영팀만 · 모두에게 같게) — cs_chip_favs 에 order 를 함께 담는다({ids, order}). 칩 위 왼쪽/오른쪽 반 = 앞/뒤 · 줄 끝(빈자리·«전체»·[+N]) = 그 줄 끝 · 줄을 넘으면 즐겨찾기도 바뀜(첫 줄로 = 켬 · 둘째 줄로 = 끔). «전체» 는 늘 끝(못 끈다). 새로 만든 칩은 차례 뒤 원래 자리. -->
 <!-- (2026-12-01 c) 🎫 즐겨찾기 별 끝이 잘렸다(제니) — 별 둘레를 넓히고(viewBox 0 -0.48 24 24 · 12px) overflow 를 열었다. -->
 <!-- (2026-12-01 b) 🎫 즐겨찾기 ☆ 가 동그라미 정중앙에 안 왔다(제니) — 글자 ★☆ 대신 SVG 별(viewBox 를 별 외곽 상자 가운데에). -->
 <!-- v20261201a_tk_chip_favs -->
@@ -23469,10 +23470,18 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   // ★ 사람이 만든 칩은 «전체» 바로 앞에 선다 — 「전체」는 늘 마지막이어야
   //   «여기까지가 좁혀 보는 것들» 이라는 줄이 안 흐트러진다.
   const customChips = csCustomChips(settings);
+  // ★★ 끌어서 정한 칩 차례(제니 2026-12-01) — cs_chip_favs.order(모두에게 같다 · 즐겨찾기와 한 값).
+  //   차례에 있는 칩이 먼저(그 차례로) · 없는 칩(새로 만든 칩 등)은 그 뒤 원래 차례로 · «전체» 는 늘 끝.
+  const chipOrder = (settings && settings.cs_chip_favs && Array.isArray(settings.cs_chip_favs.order))
+    ? settings.cs_chip_favs.order.filter(x=>typeof x==='string') : [];
   const allChips = (()=>{
     const i = CS_CHIPS.findIndex(c=>c.id==='all');
-    if(i<0) return CS_CHIPS.concat(customChips);
-    return CS_CHIPS.slice(0,i).concat(customChips, CS_CHIPS.slice(i));
+    const base = i<0 ? CS_CHIPS.concat(customChips) : CS_CHIPS.slice(0,i).concat(customChips, CS_CHIPS.slice(i));
+    if(!chipOrder.length) return base;
+    const pos = {}; chipOrder.forEach((id,k)=>{ if(!(id in pos)) pos[id]=k; });
+    const rest = base.filter(c=>c.id!=='all');
+    return rest.filter(c=>c.id in pos).sort((a,b)=>pos[a.id]-pos[b.id])
+      .concat(rest.filter(c=>!(c.id in pos)), base.filter(c=>c.id==='all'));
   })();
   // ★★ 기억해 둔 칩이 «그 사람에게 안 보이는» 것일 수 있다(칩마다 권한이 다르다 —
   //   cs_chip_roles). 그대로 두면 목록이 통째로 비어 «고장» 으로 읽힌다.
@@ -23514,21 +23523,41 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   const setMoreOpen = v=>{ setMoreOpenS(v); try{ localStorage.setItem(moreKey, v?'1':'0'); }catch(e){} };
   const [chipHover,setChipHover] = useState(null);
   const [favBusy,setFavBusy] = useState(false);
-  const toggleFav = async (id)=>{
+  // ★ 즐겨찾기·차례는 한 값({ids, order})이라 한 번에 쓴다 — 하나만 담아 쓰면 다른 하나가 지워진다.
+  //   화면을 먼저 바꾸고(낙관), 실패(오류·0행)면 되돌린다.
+  const saveChipFavs = async (ids, order)=>{
     if(!isMaster || favBusy) return;
     const known = new Set(allChips.map(c=>c.id));
-    const prev = favIds;
-    const next = (favSet.has(id) ? prev.filter(x=>x!==id) : prev.concat([id])).filter(x=>known.has(x));
-    const val = {ids:next};
+    const prevVal = (settings && settings.cs_chip_favs) || {ids:[]};
+    const val = {ids:ids.filter(x=>known.has(x) && x!=='all'), order:order.filter(x=>known.has(x) && x!=='all')};
     setFavBusy(true);
     setSettings(p=>Object.assign({}, p||{}, {cs_chip_favs:val}));
     const {data,error} = await sb.from('console_settings').upsert({key:'cs_chip_favs', value:val,
       updated_at:new Date().toISOString(), updated_by:currentUserEmail||null},{onConflict:'key'}).select('key');
     setFavBusy(false);
     if(error || !(data||[]).length){
-      setSettings(p=>Object.assign({}, p||{}, {cs_chip_favs:{ids:prev}}));
-      toast('즐겨찾기 저장 실패'+(error ? ': '+(error.message||'') : ' — 권한이 없습니다(운영팀만)'),'warn');
+      setSettings(p=>Object.assign({}, p||{}, {cs_chip_favs:prevVal}));
+      toast('칩 즐겨찾기·차례 저장 실패'+(error ? ': '+(error.message||'') : ' — 권한이 없습니다(운영팀만)'),'warn');
     }
+  };
+  const curOrder = allChips.map(c=>c.id).filter(x=>x!=='all');
+  const toggleFav = (id)=> saveChipFavs(favSet.has(id) ? favIds.filter(x=>x!==id) : favIds.concat([id]), curOrder);
+  // ★★ 끌어서 옮기기(제니 2026-12-01 · 운영팀만) — 칩 위에 놓으면 그 칩의 왼쪽/오른쪽 반에 따라 앞/뒤로,
+  //   줄의 빈자리·«전체»·[+N] 위에 놓으면 그 줄 끝으로. 줄을 넘으면 «줄» 도 바뀐다
+  //   (첫 줄로 = 즐겨찾기 · 둘째 줄로 = 즐겨찾기 빼기) — 안 그러면 옮겨 놓은 칩이 제 줄로 «튀어 돌아가» 안 된 것처럼 보인다.
+  const [dragId,setDragId] = useState(null);
+  const [dragOver,setDragOver] = useState(null);   // {id, side:'l'|'r'} 칩 위 · {row:ri} 줄 끝
+  const moveChip = (id, targetId, side, ri)=>{
+    setDragId(null); setDragOver(null);
+    if(!id || id==='all' || id===targetId) return;
+    const ids = curOrder.filter(x=>x!==id);
+    const at = (!targetId || targetId==='all') ? ids.length : ids.indexOf(targetId) + (side==='r' ? 1 : 0);
+    ids.splice(at<0 ? ids.length : at, 0, id);
+    let fav = favIds;
+    if(favOn && ri===0 && !favSet.has(id)) fav = fav.concat([id]);
+    if(favOn && ri===1 &&  favSet.has(id)) fav = fav.filter(x=>x!==id);
+    if(ids.join('|')===curOrder.join('|') && fav===favIds) return;   // 바뀐 것 없음
+    saveChipFavs(fav, ids);
   };
   const chipRest = favOn ? visibleChips.filter(c=>c.id!=='all' && !favSet.has(c.id)) : [];
   const chipTemp = (favOn && !moreOpen && chipRest.some(c=>c.id===chip)) ? chip : null;
@@ -23900,13 +23929,36 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
       <div style={{flex:'1 1 0',minWidth:0,alignSelf:'stretch',display:'flex',flexDirection:'column',
         justifyContent:'center',gap:6}}>
       {[chipRow1, (favOn && moreOpen) ? chipRest : null].map((rowChips,ri)=> rowChips && (rowChips.length>0 || ri===0) && (
-      <div key={'row'+ri} style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center',
+      <div key={'row'+ri}
+        onDragOver={dragId ? (e=>{ e.preventDefault();
+          // ★ 칩 사이 틈(6px)은 «줄 끝» 이 아니다 — 마지막 칩보다 오른쪽/아래이거나 «전체»·[+N] 위일 때만 줄 끝.
+          const onEnd = e.target.closest('[data-chip-id="all"],[data-chip-more]');
+          const chips = [...e.currentTarget.querySelectorAll('[data-chip-id]')].filter(x=>x.dataset.chipId!=='all');
+          const last = chips[chips.length-1]; const lb = last && last.getBoundingClientRect();
+          const past = !lb || e.clientY > lb.bottom || (e.clientY >= lb.top && e.clientX > lb.right);
+          if(onEnd || past) setDragOver(o=>(o && o.row===ri) ? o : {row:ri}); }) : undefined}
+        onDrop={dragId ? (e=>{ e.preventDefault();
+          if(dragOver && dragOver.id && rowChips.some(x=>x.id===dragOver.id)) moveChip(dragId, dragOver.id, dragOver.side, ri);
+          else moveChip(dragId, null, null, ri); }) : undefined}
+        style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center',borderRadius:6,
+          background: (dragOver && dragOver.row===ri) ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : undefined,
         ...(ri===1 ? {paddingTop:6,borderTop:'1px dashed '+CS_LINE} : {})}}>
         {rowChips.map(c=>(
-          <div key={c.id} onClick={()=>setChip(c.id)}
+          <div key={c.id} data-chip-id={c.id} onClick={()=>setChip(c.id)}
             onMouseEnter={()=>setChipHover(c.id)}
             onMouseLeave={()=>setChipHover(h=>h===c.id?null:h)}
-            title={c.id===chipTemp ? '즐겨찾기가 아닌 칩 — 지금 보고 있어서 첫 줄에 잠시 보입니다' : undefined}
+            draggable={isMaster && c.id!=='all' && !favBusy}
+            onDragStart={e=>{ setDragId(c.id); setChipHover(null);
+              try{ e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain', c.id); }catch(err){} }}
+            onDragEnd={()=>{ setDragId(null); setDragOver(null); }}
+            onDragOver={(dragId && c.id!=='all') ? (e=>{ e.preventDefault(); e.stopPropagation();
+              const b=e.currentTarget.getBoundingClientRect(); const side = (e.clientX < b.left+b.width/2) ? 'l' : 'r';
+              setDragOver(o=>(o && o.id===c.id && o.side===side) ? o : {id:c.id, side}); }) : undefined}
+            onDrop={(dragId && c.id!=='all') ? (e=>{ e.preventDefault(); e.stopPropagation();
+              const b=e.currentTarget.getBoundingClientRect();
+              moveChip(dragId, c.id, (e.clientX < b.left+b.width/2) ? 'l' : 'r', ri); }) : undefined}
+            title={c.id===chipTemp ? '즐겨찾기가 아닌 칩 — 지금 보고 있어서 첫 줄에 잠시 보입니다'
+              : (isMaster && c.id!=='all') ? '끌어서 차례·줄을 바꿉니다 (모두에게 같게)' : undefined}
             /* ★★ 고른 칩을 [+ 티켓 등록] 과 «같은 파랑» 으로 두면 둘이 한 덩어리로 읽힌다
                  (제니 제보). 파랑 하나는 «누르면 일이 벌어지는 버튼» 이 갖는다 —
                  칩은 «지금 무엇을 보고 있나» 를 말하는 표시라 성격이 다르다.
@@ -23916,11 +23968,16 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
               border:'1px '+(c.id===chipTemp?'dashed ':'solid ')+(chip===c.id?'var(--accent)':CS_LINE),
               background: chip===c.id?'var(--accent)':'transparent',
               color: chip===c.id?'var(--on-accent)':'var(--sub)',
-              fontWeight: chip===c.id?700:400, whiteSpace:'nowrap', userSelect:'none'}}>
+              fontWeight: chip===c.id?700:400, whiteSpace:'nowrap', userSelect:'none',
+              opacity: dragId===c.id ? .4 : 1}}>
             {c.label}
             {c.id!=='all' && <span style={{fontFamily:'monospace',opacity:.75,marginLeft:5}}>{counts[c.id]||0}</span>}
+            {/* 놓일 자리 표시 — 칩 사이 틈(gap 6) 가운데에 세로 막대 */}
+            {dragOver && dragOver.id===c.id && dragId!==c.id && (
+              <span style={{position:'absolute',top:2,bottom:2,width:2,borderRadius:1,background:'var(--accent)',
+                pointerEvents:'none',...(dragOver.side==='l' ? {left:-5} : {right:-5})}}/>)}
             {/* ★ ☆ 는 칩 모서리에 «떠서» 그린다 — 칩 안에 넣으면 마우스를 올릴 때마다 폭이 늘어 옆 칩이 밀린다. */}
-            {isMaster && c.id!=='all' && chipHover===c.id && (
+            {isMaster && c.id!=='all' && chipHover===c.id && !dragId && (
               <span data-chip-star={favSet.has(c.id)?'on':'off'} onClick={e=>{ e.stopPropagation(); toggleFav(c.id); }}
                 title={favSet.has(c.id) ? '즐겨찾기에서 빼기 (모두에게 같게 바뀝니다)' : '즐겨찾기 — 첫 줄에 둡니다 (모두에게 같게 바뀝니다)'}
                 style={{position:'absolute',top:-8,right:-6,width:18,height:18,borderRadius:9,boxSizing:'border-box',
@@ -23937,7 +23994,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
           </div>
         ))}
         {ri===0 && favOn && chipRest.length>0 && (
-          <div onClick={()=>setMoreOpen(!moreOpen)}
+          <div data-chip-more="1" onClick={()=>setMoreOpen(!moreOpen)}
             title={moreOpen ? '아랫줄 칩 접기' : '나머지 칩 '+chipRest.length+'개 펼치기'}
             style={{padding:'5px 10px',borderRadius:16,cursor:'pointer',fontSize:12,
               border:'1px dashed '+CS_LINE,color:'var(--sub)',whiteSpace:'nowrap',userSelect:'none'}}>
