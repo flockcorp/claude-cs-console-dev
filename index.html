@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201i_fee_bookmark_page -->
+<!-- (2026-12-01 i) 💰 수수료표 북마크 설치 페이지를 콘솔 주소에(제니 · 메뉴얼 29쪽 단추로 다른 사람도 설치) — fee-bookmark.html(백업 저장소 tools/make_fee_bookmarklet.js 가 만든다 · 읽기만 하는 북마크 · 비밀값·외부 주소 없음). 정산 관리 ② 안내에 «설치 페이지 열기» 링크. ★ promote.js 는 index.html 만 옮긴다 → 운영엔 fee-bookmark.html 을 따로 복사. SQL 없음. -->
 <!-- v20261201h_chip_favs_per_account -->
 <!-- (2026-12-01 h) 🎫 티켓 목록 칩 즐겨찾기·차례를 «계정별» 로(제니) — 모두에게 같던 console_settings 'cs_chip_favs' 대신 계정별 console_user_prefs.prefs.csChipFavs {ids, order}(글자 크기·열 너비와 같은 줄). ☆·끌어 옮기기를 운영팀만이 아니라 누구나. 제 값이 아직 없는 계정은 지금까지의 공용 값으로 보이다가 처음 바꿀 때 제 것이 된다(공용 값은 안 건드림). 첫 그림용 사본 localStorage cs_chip_favs:<email>. SQL 없음. -->
 <!-- v20261201g_tab_drag -->
@@ -27595,6 +27597,7 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
       </div>
       <div style={{fontSize:11.5,color:'var(--sub)',lineHeight:1.65,marginBottom:8}}>
         정산 시스템에서 판매구분을 <b>«전체»</b> 로 두고 북마크 <b>«📋 수수료표 전체 복사»</b> 를 누른 뒤, 아래 칸에 붙여넣으세요.
+        {' '}<a href="fee-bookmark.html" target="_blank" rel="noopener" style={{color:'var(--accent)',fontWeight:600}}>북마크가 없으면 → 설치 페이지 열기</a>
         <br/>· 평소: 북마크가 묻는 날수를 <b>그대로 90</b> → 적용기간이 최근 90일 안에 끝나는 줄만 바꿉니다(과거 줄은 그대로).
         <br/>· 처음·가끔 점검: 날수를 <b>비우고</b> 전체 복사 → 표를 통째로 바꿉니다(정산 시스템에서 지운 등록도 따라 사라집니다).
       </div>
