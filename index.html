@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261201a_tk_chip_favs -->
+<!-- (2026-12-01) 🎫 티켓 목록 칩 즐겨찾기 두 줄(제니) — 칩에 마우스를 올리면 모서리 ☆(운영팀만 · 즐겨찾기는 모두에게 같게 · console_settings 'cs_chip_favs' {ids}). 즐겨찾기가 있으면 첫 줄 = 즐겨찾기 + «전체» + [+N ▾] · 둘째 줄 = 나머지(접기/펴기 · 펼침은 계정·PC 별 localStorage). 접힌 칩을 보고 있으면 첫 줄에 점선으로 잠시 보인다. 즐겨찾기가 없으면 예전 한 줄 그대로. SQL 없음(설정 새 키 · 표·칸 안 더함). -->
 <!-- v20261130e_settle_export -->
 <!-- (2026-11-30 추가) 💰 «정산 관리» 를 CS 관리 하위 메뉴로(제니 · 통계 아래 설정 위) — 메뉴 권한 csSettle(기본 운영팀 · 계정 정보 › 메뉴 권한에서 켠다). CS 설정의 «정산 양식» 탭은 없앴다. 단추 권한·수수료표 바꾸기는 master 에게만 그리고, 수수료표 목록은 메뉴를 보는 사람 모두. -->
 
@@ -23351,7 +23353,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   // ★ 사본이 있으면 그것으로 먼저 그리고, 읽어 온 값이 «같으면» 갈아 끼우지 않는다(다시 그리기 없음).
   useEffect(()=>{ (async()=>{
     const {data,error} = await sb.from('console_settings').select('key,value')
-      .in('key',['cs_chip_roles','cs_list_columns','cs_chips_custom','cs_chip_stages']);
+      .in('key',['cs_chip_roles','cs_list_columns','cs_chips_custom','cs_chip_stages','cs_chip_favs']);
     if(error){ console.warn('[CS 설정] 기본값으로 돕니다:', error.message); setSettings(p=>p||{}); return; }
     const m = {};
     (data||[]).forEach(r=>{ m[r.key] = r.value; });
@@ -23491,6 +23493,43 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
     visibleChips.forEach(c=>{ m[c.id] = (rows||[]).filter(t=>match(t,c.id)).length; });
     return m;
   },[rows,settings,role]);
+
+  // ★★ 즐겨찾기 칩 두 줄(제니 2026-12-01) — 칩이 늘면 줄바꿈이 들쭉날쭉해진다.
+  //   ★ 즐겨찾기는 «모두에게 같다»(제니) → console_settings 'cs_chip_favs' {ids:[…]} · 쓰기 RLS 가 master 라
+  //     ☆ 는 운영팀에게만 그린다(다른 사람이 눌러 0행 «조용한 실패» 가 나지 않게).
+  //   ★ 즐겨찾기가 하나도 없으면(보이는 칩 기준) 예전 그대로 한 줄 — 올려도 아무 화면도 갑자기 안 바뀐다.
+  //   ★ 첫 줄 = 즐겨찾기 + «전체»(늘 끝) · 나머지는 둘째 줄(접기/펴기 · 펼침은 계정·PC 별 localStorage).
+  //   ★★ 접힌 칩을 고르고 접으면 «무엇을 보고 있나» 가 사라진다 → 그 칩은 첫 줄에 점선으로 잠시 보인다.
+  //   ★ 지워진 칩 id 가 남아 있어도 보이는 칩과 맞춰 볼 뿐이라 화면은 안 죽는다(저장할 때 걸러 낸다).
+  const favIds = (settings && settings.cs_chip_favs && Array.isArray(settings.cs_chip_favs.ids))
+    ? settings.cs_chip_favs.ids.filter(x=>typeof x==='string') : [];
+  const favSet = new Set(favIds);
+  const favOn = visibleChips.some(c=>c.id!=='all' && favSet.has(c.id));
+  const moreKey = 'cs_chip_more_open:'+(currentUserEmail||'');
+  const [moreOpen,setMoreOpenS] = useState(()=>{
+    try{ return localStorage.getItem(moreKey)==='1'; }catch(e){ return false; } });
+  const setMoreOpen = v=>{ setMoreOpenS(v); try{ localStorage.setItem(moreKey, v?'1':'0'); }catch(e){} };
+  const [chipHover,setChipHover] = useState(null);
+  const [favBusy,setFavBusy] = useState(false);
+  const toggleFav = async (id)=>{
+    if(!isMaster || favBusy) return;
+    const known = new Set(allChips.map(c=>c.id));
+    const prev = favIds;
+    const next = (favSet.has(id) ? prev.filter(x=>x!==id) : prev.concat([id])).filter(x=>known.has(x));
+    const val = {ids:next};
+    setFavBusy(true);
+    setSettings(p=>Object.assign({}, p||{}, {cs_chip_favs:val}));
+    const {data,error} = await sb.from('console_settings').upsert({key:'cs_chip_favs', value:val,
+      updated_at:new Date().toISOString(), updated_by:currentUserEmail||null},{onConflict:'key'}).select('key');
+    setFavBusy(false);
+    if(error || !(data||[]).length){
+      setSettings(p=>Object.assign({}, p||{}, {cs_chip_favs:{ids:prev}}));
+      toast('즐겨찾기 저장 실패'+(error ? ': '+(error.message||'') : ' — 권한이 없습니다(운영팀만)'),'warn');
+    }
+  };
+  const chipRest = favOn ? visibleChips.filter(c=>c.id!=='all' && !favSet.has(c.id)) : [];
+  const chipTemp = (favOn && !moreOpen && chipRest.some(c=>c.id===chip)) ? chip : null;
+  const chipRow1 = favOn ? visibleChips.filter(c=>c.id==='all' || favSet.has(c.id) || c.id===chipTemp) : visibleChips;
 
   // ★★ 정렬은 «머리글을 누르면» 바뀐다(제니). 세 번째로 누르면 원래 차례(번호 역순)로
   //   돌아온다 — 한 번 누른 열을 끄는 길이 없으면 새로고침 말고는 방법이 없다.
@@ -23853,24 +23892,48 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
             ★ 왼쪽 칸만 stretch + alignContent:center — 한 줄이면 오른쪽 키에 맞춰 가운데로,
               여러 줄이면 오른쪽은 맨 윗줄에 붙어 있다. 높이 숫자를 박지 않는다. */}
       <div style={{display:'flex',alignItems:'flex-start',gap:10,marginBottom:14}}>
-      <div style={{flex:'1 1 0',minWidth:0,alignSelf:'stretch',display:'flex',flexWrap:'wrap',
-        gap:6,alignItems:'center',alignContent:'center'}}>
-        {visibleChips.map(c=>(
+      {/* ★★ 칩 두 줄(제니 2026-12-01) — 윗줄 = 즐겨찾기 + «전체» + [+N ▾] · 아랫줄 = 나머지(펼칠 때만).
+            세로로 쌓은 묶음을 stretch + 가운데로 — 한 줄이면 예전처럼 오른쪽 키에 맞춰 가운데. */}
+      <div style={{flex:'1 1 0',minWidth:0,alignSelf:'stretch',display:'flex',flexDirection:'column',
+        justifyContent:'center',gap:6}}>
+      {[chipRow1, (favOn && moreOpen) ? chipRest : null].map((rowChips,ri)=> rowChips && (rowChips.length>0 || ri===0) && (
+      <div key={'row'+ri} style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center',
+        ...(ri===1 ? {paddingTop:6,borderTop:'1px dashed '+CS_LINE} : {})}}>
+        {rowChips.map(c=>(
           <div key={c.id} onClick={()=>setChip(c.id)}
+            onMouseEnter={()=>setChipHover(c.id)}
+            onMouseLeave={()=>setChipHover(h=>h===c.id?null:h)}
+            title={c.id===chipTemp ? '즐겨찾기가 아닌 칩 — 지금 보고 있어서 첫 줄에 잠시 보입니다' : undefined}
             /* ★★ 고른 칩을 [+ 티켓 등록] 과 «같은 파랑» 으로 두면 둘이 한 덩어리로 읽힌다
                  (제니 제보). 파랑 하나는 «누르면 일이 벌어지는 버튼» 이 갖는다 —
                  칩은 «지금 무엇을 보고 있나» 를 말하는 표시라 성격이 다르다.
                  → 밝은 회백색 알약으로 바꾼다. 어두운 바탕에서 가장 또렷하고,
                    파랑과 겹치지 않으며, 필터 단추의 옅은 파랑과도 안 헷갈린다. */
-            style={{padding:'5px 12px',borderRadius:16,cursor:'pointer',fontSize:12,
-              border:'1px solid '+(chip===c.id?'var(--accent)':CS_LINE),
+            style={{padding:'5px 12px',borderRadius:16,cursor:'pointer',fontSize:12,position:'relative',
+              border:'1px '+(c.id===chipTemp?'dashed ':'solid ')+(chip===c.id?'var(--accent)':CS_LINE),
               background: chip===c.id?'var(--accent)':'transparent',
               color: chip===c.id?'var(--on-accent)':'var(--sub)',
               fontWeight: chip===c.id?700:400, whiteSpace:'nowrap', userSelect:'none'}}>
             {c.label}
             {c.id!=='all' && <span style={{fontFamily:'monospace',opacity:.75,marginLeft:5}}>{counts[c.id]||0}</span>}
+            {/* ★ ☆ 는 칩 모서리에 «떠서» 그린다 — 칩 안에 넣으면 마우스를 올릴 때마다 폭이 늘어 옆 칩이 밀린다. */}
+            {isMaster && c.id!=='all' && chipHover===c.id && (
+              <span onClick={e=>{ e.stopPropagation(); toggleFav(c.id); }}
+                title={favSet.has(c.id) ? '즐겨찾기에서 빼기 (모두에게 같게 바뀝니다)' : '즐겨찾기 — 첫 줄에 둡니다 (모두에게 같게 바뀝니다)'}
+                style={{position:'absolute',top:-8,right:-6,width:18,height:18,borderRadius:9,
+                  display:'inline-flex',alignItems:'center',justifyContent:'center',lineHeight:1,
+                  fontSize:12,fontWeight:400,background:'var(--bg)',border:'1px solid '+CS_LINE,
+                  color: favSet.has(c.id) ? 'var(--warn-ink)' : 'var(--sub)', cursor: favBusy?'wait':'pointer', zIndex:1}}>
+                {favSet.has(c.id) ? '★' : '☆'}</span>)}
           </div>
         ))}
+        {ri===0 && favOn && chipRest.length>0 && (
+          <div onClick={()=>setMoreOpen(!moreOpen)}
+            title={moreOpen ? '아랫줄 칩 접기' : '나머지 칩 '+chipRest.length+'개 펼치기'}
+            style={{padding:'5px 10px',borderRadius:16,cursor:'pointer',fontSize:12,
+              border:'1px dashed '+CS_LINE,color:'var(--sub)',whiteSpace:'nowrap',userSelect:'none'}}>
+            {moreOpen ? '접기 ▴' : '+'+chipRest.length+' ▾'}</div>)}
+      </div>))}
       </div>
       <div style={{display:'flex',alignItems:'center',gap:6,flexShrink:0}}>
         <input value={q} onChange={e=>setQ(e.target.value)}
