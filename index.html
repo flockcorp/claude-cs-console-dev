@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261202e_settle_suggest_csqty -->
+<!-- (2026-12-02 e) 💰 티켓 💡 정산 제안 — 상품금액 수량을 티켓 ① «CS 접수 수량» 으로(고치는 중인 값 그대로 따라감 · 비었으면 카페24 주문 수량) · 근거에 «× 1 (CS 접수 수량 · 주문 수량 2)» 처럼 둘을 함께 적음(제니). SQL 없음. -->
 <!-- v20261202d_settle_suggest_clear -->
 <!-- (2026-12-02 d) 💰 티켓 💡 정산 제안 — [지우기] 단추(두 칸 비움 · 칸에 값이 있을 때만 · 저장해야 반영) · 배송료 근거를 줄마다 «금액 + 뜻» 으로: «+6,000 반품 배송비(카페24에서 차감한 금액)» / «−3,000 이미 정산된 초도 배송비(고객에게 환불됨)» («돌려준 첫 배송비» 가 헷갈린다 · 제니). SQL 없음. -->
 <!-- v20261202c_settle_tabs -->
@@ -27329,7 +27331,7 @@ async function csFetchVariantOpts(productCodes, onStep){
 //   네이버페이 주문형은 반품 배송비를 계좌로 따로 받는다 → 사람이 입력.
 // ★ 사람이 이미 넣은 칸은 덮지 않는다 — [제안대로 채우기] 는 빈 칸만 채운다.
 // ★ 10월 대조(12-01): 정산 여부 128/132 · 배송료(클레임 단위) 58/64.
-function csSettleSuggestCalc(info, closing, flip){
+function csSettleSuggestCalc(info, closing, flip, csQty){
   const n = (v)=> v==null ? 0 : Number(v)||0;
   const z = (v)=> v===0 ? 0 : v;                     // −0 → 0 («-0» 로 안 보이게)
   const d = info.dates || {};
@@ -27361,14 +27363,18 @@ function csSettleSuggestCalc(info, closing, flip){
   }
   if(flip) settled = !settled;
   // ── 상품금액
-  const unit = n(info.product_price) + n(info.option_price), qty = n(info.quantity);
+  // ★ 수량 = 티켓 ① «CS 접수 수량»(제니 12-02) — 3개 중 1개만 반품 같은 건. 없으면 카페24 주문 수량.
+  const unit = n(info.product_price) + n(info.option_price);
+  const cq = parseInt(csQty,10), orderQty = n(info.quantity);
+  const qty = cq>0 ? cq : orderQty;
+  const qtyNote = ' × '+qty+(cq>0 ? ' (CS 접수 수량'+(orderQty && orderQty!==cq ? ' · 주문 수량 '+orderQty : '')+')' : ' (카페24 주문 수량)');
   let fee, feeHow;
   if(c.kind==='exchange'){
     fee = settled ? 0 : unit*qty;
-    feeHow = settled ? '이미 정산된 교환 — 더할 것 없음' : '정산에서 빠진 금액을 넣습니다 · '+unit.toLocaleString()+' × '+qty;
+    feeHow = settled ? '이미 정산된 교환 — 더할 것 없음' : '정산에서 빠진 금액을 넣습니다 · '+unit.toLocaleString()+qtyNote;
   } else {
     fee = z(settled ? -unit*qty : 0);
-    feeHow = settled ? '정산된 금액을 되돌립니다 · '+unit.toLocaleString()+' × '+qty : '정산에 안 들어갔으니 뺄 것 없음';
+    feeHow = settled ? '정산된 금액을 되돌립니다 · '+unit.toLocaleString()+qtyNote : '정산에 안 들어갔으니 뺄 것 없음';
   }
   // ── 배송료
   let ship = null, shipHow = '';
@@ -27393,7 +27399,7 @@ function csSettleSuggestCalc(info, closing, flip){
   return {person:false, settled, flipped:!!flip, kindKo, basis, reason, fee, feeHow, ship, shipHow};
 }
 
-function CsSettleSuggest({orderItemCode, fee, ship, onFill, onClear}){
+function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
   const [info,setInfo] = useState(null);      // 카페24 결과
   const [closing,setClosing] = useState(undefined);
   const [err,setErr] = useState('');
@@ -27421,7 +27427,7 @@ function CsSettleSuggest({orderItemCode, fee, ship, onFill, onClear}){
   if(err) return <div style={box} data-settle-suggest>{title} <span style={{color:'var(--sub)'}}>· 못 만들었습니다 — {err}</span>
     {' '}<a onClick={load} style={{color:'var(--accent)',cursor:'pointer',fontWeight:600}}>다시</a></div>;
   if(!info || closing===undefined) return null;
-  const s = csSettleSuggestCalc(info, closing, flip);
+  const s = csSettleSuggestCalc(info, closing, flip, csQty);
   const blank = (v)=> v==null || String(v).trim()==='';
   const canFee = !s.person && s.fee!=null && blank(fee), canShip = !s.person && s.ship!=null && blank(ship);
   const differs = (v,x)=> !blank(v) && x!=null && Number(String(v).replace(/,/g,''))!==x;
@@ -32974,7 +32980,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                 </div>
               </div>
               {/* 💡 카페24 + 정산 마감 시점으로 만든 제안(12-01) — 빈 칸만 채운다 */}
-              <CsSettleSuggest orderItemCode={t.order_item_code} fee={edit.settle_fee} ship={edit.settle_shipping_fee}
+              <CsSettleSuggest orderItemCode={t.order_item_code} csQty={edit.cs_qty ?? t.cs_qty} fee={edit.settle_fee} ship={edit.settle_shipping_fee}
                 onFill={(f,sh)=>{ if(f!=null) setE('settle_fee',f); if(sh!=null) setE('settle_shipping_fee',sh); }}
                 onClear={()=>{ setE('settle_fee',''); setE('settle_shipping_fee',''); }}/>
             </>
