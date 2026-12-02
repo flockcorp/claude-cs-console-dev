@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261202d_settle_suggest_clear -->
+<!-- (2026-12-02 d) 💰 티켓 💡 정산 제안 — [지우기] 단추(두 칸 비움 · 칸에 값이 있을 때만 · 저장해야 반영) · 배송료 근거를 줄마다 «금액 + 뜻» 으로: «+6,000 반품 배송비(카페24에서 차감한 금액)» / «−3,000 이미 정산된 초도 배송비(고객에게 환불됨)» («돌려준 첫 배송비» 가 헷갈린다 · 제니). SQL 없음. -->
 <!-- v20261202c_settle_tabs -->
 <!-- (2026-12-02 c) 💰 정산 관리 — 운영팀은 탭 둘(«정산 양식 · 수수료표» / «정산 마감 시점»)로 나눔 · 소제목 번호를 동그라미 숫자로 크게(①②③ 글자가 작아 안 보임) · 수수료표 목록은 다시 ③. 티켓 💡 정산 제안을 다시 그림: 머리에 종류·«정산됨/정산 안 됨» 알약 · 근거 = 클레임 시각과 마감 시각을 나란히 + 사람 말 한 줄 · 상품금액·배송료를 큰 숫자 칸 둘로(− 빨강 · + 초록) · 칸 값이 다르면 칸 안에 경고 (제니). SQL 없음. -->
 <!-- v20261202b_supplier_modal_view -->
@@ -27354,8 +27356,8 @@ function csSettleSuggestCalc(info, closing, flip){
     basis = {what: kindKo+' '+(req[0]?'신청':'처리'), at: kstMin(start),
       close: monthKo(closing.month)+' 마감', closeAt: kstMin(closing.closed_at)};
     reason = settled
-      ? '마감 뒤에 '+kindKo+'이 시작됐습니다 → 마감 때는 정상 주문이라 정산에 들어갔습니다.'
-      : '마감 전에 '+kindKo+'이 시작됐습니다 → 마감 때 이미 '+kindKo+' 중이라 정산에서 빠졌습니다.';
+      ? '마감 뒤에 '+kindKo+(c.kind==='cancellation'?'가':'이')+' 시작됐습니다 → 마감 때는 정상 주문이라 정산에 들어갔습니다.'
+      : '마감 전에 '+kindKo+(c.kind==='cancellation'?'가':'이')+' 시작됐습니다 → 마감 때 이미 '+kindKo+' 중이라 정산에서 빠졌습니다.';
   }
   if(flip) settled = !settled;
   // ── 상품금액
@@ -27381,14 +27383,17 @@ function csSettleSuggestCalc(info, closing, flip){
     if(settled && c.kind==='return') back = n(c.refund_shipping_fee);
     if(settled && c.kind==='cancellation' && n(c.shipping_fee)<0) back = -n(c.shipping_fee);
     ship = z(ded - back);
-    shipHow = '카페24 배송비 차감 '+ded.toLocaleString()+
-      (back ? ' − 돌려준 첫 배송비 '+back.toLocaleString() : '')+
-      (c.kind==='exchange' ? ' · 교환 배송비를 따로 받았으면 고쳐 주세요' : '');
+    // 줄마다 «금액 + 뜻» (제니 12-02: «돌려준 첫 배송비» 는 헷갈린다 → «이미 정산된 초도 배송비»)
+    shipHow = [];
+    shipHow.push(ded ? '+'+ded.toLocaleString()+'  '+kindKo+' 배송비 (카페24에서 차감한 금액)'
+                     : '카페24에서 차감한 '+kindKo+' 배송비 없음');
+    if(back) shipHow.push('−'+back.toLocaleString()+'  이미 정산된 초도 배송비 (고객에게 환불됨)');
+    if(c.kind==='exchange') shipHow.push('교환 배송비를 따로 받았으면 고쳐 주세요');
   }
   return {person:false, settled, flipped:!!flip, kindKo, basis, reason, fee, feeHow, ship, shipHow};
 }
 
-function CsSettleSuggest({orderItemCode, fee, ship, onFill}){
+function CsSettleSuggest({orderItemCode, fee, ship, onFill, onClear}){
   const [info,setInfo] = useState(null);      // 카페24 결과
   const [closing,setClosing] = useState(undefined);
   const [err,setErr] = useState('');
@@ -27442,7 +27447,8 @@ function CsSettleSuggest({orderItemCode, fee, ship, onFill}){
       <div {...attr} style={{fontSize:18,fontWeight:800,lineHeight:1.3,margin:'2px 0 3px',fontVariantNumeric:'tabular-nums',
         color: v==null ? 'var(--warn-ink)' : v<0 ? 'var(--red-ink)' : v>0 ? 'var(--ok-ink)' : 'var(--text)'}}>
         {v==null ? '직접 입력' : won(v)}</div>
-      <div style={{fontSize:11,color:'var(--sub)',lineHeight:1.5}}>{how}</div>
+      {(Array.isArray(how) ? how : [how]).map((h,i)=>
+        <div key={i} style={{fontSize:11,color:'var(--sub)',lineHeight:1.5,whiteSpace:'pre-wrap',fontVariantNumeric:'tabular-nums'}}>{h}</div>)}
       {differs(cur, v) && <div style={{fontSize:11,color:'var(--warn-ink)',fontWeight:700,marginTop:3}}>
         ⚠ 지금 칸 값 {Number(String(cur).replace(/,/g,'')).toLocaleString()} — 제안과 달라 덮지 않습니다</div>}
     </div>);
@@ -27485,6 +27491,10 @@ function CsSettleSuggest({orderItemCode, fee, ship, onFill}){
           제안대로 채우기{(canFee&&canShip)?'':(canFee?' (상품금액만)':(canShip?' (배송료만)':''))}</button>
         <button data-sg-flip onClick={()=>setFlip(x=>!x)} style={sbtn(false)}>
           {s.settled ? '«정산 안 됨» 으로 바꾸기' : '«정산됨» 으로 바꾸기'}</button>
+        {/* 잘못 채웠을 때 되돌리는 길(제니 12-02) — 두 칸을 비운다 · 저장 전이라 [저장] 을 눌러야 반영 */}
+        {onClear && (!blank(fee) || !blank(ship)) &&
+          <button data-sg-clear onClick={onClear} title="정산 상품금액·정산 배송료 두 칸을 비웁니다 (저장해야 반영)"
+            style={{...sbtn(false), color:'var(--red-ink)'}}>지우기</button>}
       </div>
       <div style={{fontSize:10.5,color:'var(--sub)',marginTop:7,lineHeight:1.5}}>
         ⓘ 카페24는 철회된 신청(예: 교환 신청 → 철회 → 반품)을 남기지 않습니다. 마감 전에 다른 신청이 있었다면 [바꾸기]를 눌러 주세요.</div>
@@ -32965,7 +32975,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               </div>
               {/* 💡 카페24 + 정산 마감 시점으로 만든 제안(12-01) — 빈 칸만 채운다 */}
               <CsSettleSuggest orderItemCode={t.order_item_code} fee={edit.settle_fee} ship={edit.settle_shipping_fee}
-                onFill={(f,sh)=>{ if(f!=null) setE('settle_fee',f); if(sh!=null) setE('settle_shipping_fee',sh); }}/>
+                onFill={(f,sh)=>{ if(f!=null) setE('settle_fee',f); if(sh!=null) setE('settle_shipping_fee',sh); }}
+                onClear={()=>{ setE('settle_fee',''); setE('settle_shipping_fee',''); }}/>
             </>
           ) : (
             <>
