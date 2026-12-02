@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261202g_settle_suggest_tiles -->
+<!-- (2026-12-02 g) 💰 티켓 💡 정산 제안 — [제안대로 채우기] 를 빼고 «정산 상품금액»·«정산 배송료» 칸 자체를 단추로: 누르면 그 칸에 제안 값(✓ 반영됨 · 테두리 강조) · 다시 누르면 그 칸만 지움 · 칸에 다른 값이 있으면 한 번 묻고 바꿈. [정산 안 됨으로 바꾸기]·[지우기](두 칸 다) 는 한 줄(제니). SQL 없음. -->
 <!-- v20261202f_settle_suggest_button -->
 <!-- (2026-12-02 f) 💰 티켓 💡 정산 제안 — 카페24 조회는 [제안 보기] 를 눌렀을 때만(티켓 열 때 자동 조회 안 함) · [지우기] 는 늘 보임(두 칸 다 비면 흐림 · 조회 전에도) · 운영팀만(그대로). 정산 마감 시점은 지나간 시각만 넣는다(화면 + SQL settle_closing_set 검사)(제니). SQL = sql/settle_closings.sql 다시 적용. -->
 <!-- v20261202e_settle_suggest_csqty -->
@@ -27448,8 +27450,9 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
     {' '}<a onClick={load} style={{color:'var(--accent)',cursor:'pointer',fontWeight:600}}>다시</a></div>;
   if(!info || closing===undefined) return null;
   const s = csSettleSuggestCalc(info, closing, flip, csQty);
-  const canFee = !s.person && s.fee!=null && blank(fee), canShip = !s.person && s.ship!=null && blank(ship);
-  const differs = (v,x)=> !blank(v) && x!=null && Number(String(v).replace(/,/g,''))!==x;
+  const numOf = (v)=> Number(String(v).replace(/,/g,''));
+  const differs = (v,x)=> !blank(v) && x!=null && numOf(v)!==x;
+  const same    = (v,x)=> !blank(v) && x!=null && numOf(v)===x;
   const won = (v)=> (v>0?'+':'')+Number(v).toLocaleString();
   // 알약(종류·판정)
   const pill = (ink, text, attr)=>(
@@ -27466,18 +27469,37 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
       </div>);
   }
   const verdictInk = s.settled ? 'var(--ok-ink)' : 'var(--sub)';
-  // 금액 칸 하나(상품금액·배송료)
-  const tile = (label, v, how, cur, attr)=>(
-    <div style={{flex:'1 1 180px',minWidth:0,border:'1px solid var(--border)',borderRadius:7,padding:'8px 10px',background:'var(--bg)'}}>
-      <div style={{fontSize:11,color:'var(--sub)',fontWeight:600}}>{label}</div>
+  // 금액 칸 하나 = 단추(제니 12-02) — 누르면 그 칸에 제안 값 · 이미 같은 값이면 그 칸만 지운다.
+  //   칸에 다른 값(사람이 넣은 것)이 있으면 한 번 묻고 바꾼다.
+  const tile = (label, v, how, cur, attr, put)=>{
+    const on = same(cur, v), diff = differs(cur, v), can = v!=null;
+    const click = ()=>{
+      if(!can) return;
+      if(on){ put(''); return; }
+      if(diff && !window.confirm(label+' 칸의 지금 값 '+numOf(cur).toLocaleString()+' 을 제안 값 '+won(v)+' 으로 바꿀까요?')) return;
+      put(String(v));
+    };
+    return (
+    <button type="button" onClick={click} disabled={!can} data-sg-tile={on?'on':'off'}
+      title={!can ? '직접 넣어 주세요' : on ? '다시 누르면 이 칸만 지웁니다' : '누르면 '+label+' 칸에 넣습니다'}
+      style={{flex:'1 1 180px',minWidth:0,textAlign:'left',fontFamily:'inherit',color:'var(--text)',
+        border:on?'2px solid var(--primary)':'1px solid var(--border)',borderRadius:7,
+        padding:on?'7px 9px':'8px 10px',cursor:can?'pointer':'default',
+        background:on?'color-mix(in srgb, var(--primary) 10%, var(--bg))':'var(--bg)'}}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:6}}>
+        <span style={{fontSize:11,color:'var(--sub)',fontWeight:600}}>{label}</span>
+        {can && <span style={{fontSize:10.5,fontWeight:700,whiteSpace:'nowrap',
+          color:on?'var(--primary)':'var(--sub)'}}>{on ? '✓ 반영됨' : '눌러서 반영'}</span>}
+      </div>
       <div {...attr} style={{fontSize:18,fontWeight:800,lineHeight:1.3,margin:'2px 0 3px',fontVariantNumeric:'tabular-nums',
         color: v==null ? 'var(--warn-ink)' : v<0 ? 'var(--red-ink)' : v>0 ? 'var(--ok-ink)' : 'var(--text)'}}>
         {v==null ? '직접 입력' : won(v)}</div>
       {(Array.isArray(how) ? how : [how]).map((h,i)=>
         <div key={i} style={{fontSize:11,color:'var(--sub)',lineHeight:1.5,whiteSpace:'pre-wrap',fontVariantNumeric:'tabular-nums'}}>{h}</div>)}
-      {differs(cur, v) && <div style={{fontSize:11,color:'var(--warn-ink)',fontWeight:700,marginTop:3}}>
-        ⚠ 지금 칸 값 {Number(String(cur).replace(/,/g,'')).toLocaleString()} — 제안과 달라 덮지 않습니다</div>}
-    </div>);
+      {diff && <div style={{fontSize:11,color:'var(--warn-ink)',fontWeight:700,marginTop:3}}>
+        ⚠ 지금 칸 값 {numOf(cur).toLocaleString()} — 누르면 제안 값으로 바꿉니다</div>}
+    </button>);
+  };
   return (
     <div style={box} data-settle-suggest>
       {/* 머리 — 무엇(종류)이 어떻게(판정) */}
@@ -27502,16 +27524,12 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
       </div>
       {/* 금액 */}
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        {tile('정산 상품금액', s.fee, s.feeHow, fee, {'data-sg-fee':''})}
-        {tile('정산 배송료', s.ship, s.shipHow, ship, {'data-sg-ship':''})}
+        {tile('정산 상품금액', s.fee, s.feeHow, fee, {'data-sg-fee':''}, (x)=>onFill(x, null))}
+        {tile('정산 배송료', s.ship, s.shipHow, ship, {'data-sg-ship':''}, (x)=>onFill(null, x))}
       </div>
       {/* 단추 */}
-      <div style={{display:'flex',gap:6,marginTop:9,flexWrap:'wrap',alignItems:'center'}}>
-        <button data-sg-fill disabled={!canFee && !canShip}
-          onClick={()=>onFill(canFee ? String(s.fee) : null, canShip ? String(s.ship) : null)}
-          style={{...sbtn(canFee||canShip), opacity:(canFee||canShip)?1:.5, cursor:(canFee||canShip)?'pointer':'default'}}
-          title={(canFee||canShip)?'빈 칸만 채웁니다':'두 칸 다 이미 값이 있습니다 — 덮지 않습니다'}>
-          제안대로 채우기{(canFee&&canShip)?'':(canFee?' (상품금액만)':(canShip?' (배송료만)':''))}</button>
+      {/* [제안대로 채우기] 는 뺐다(제니 12-02) — 금액 칸을 눌러 넣는다 · 바꾸기·지우기는 한 줄 */}
+      <div style={{display:'flex',gap:6,marginTop:9,flexWrap:'nowrap',alignItems:'center'}}>
         <button data-sg-flip onClick={()=>setFlip(x=>!x)} style={sbtn(false)}>
           {s.settled ? '«정산 안 됨» 으로 바꾸기' : '«정산됨» 으로 바꾸기'}</button>
         {/* 잘못 채웠을 때 되돌리는 길(제니 12-02) — 두 칸을 비운다 · 저장 전이라 [저장] 을 눌러야 반영 */}
