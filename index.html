@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261202i_ticket_search_hash -->
+<!-- (2026-12-02 i) 🔎 티켓 검색 — «#1543» 처럼 # + 숫자로 치면 티켓 번호가 «딱 그 번호» 인 티켓만(목록 검색칸 · 머리 빠른 검색 둘 다). 숫자만 치면 전처럼 번호·주문번호·연락처 등에 포함된 것 전부(제니). SQL 없음. -->
 <!-- v20261202h_new_ticket_order_dups -->
 <!-- (2026-12-02 h) 🎫 티켓 등록 — 같은 «주문번호» 로 이미 만든 티켓이 있으면 머리 띠(상단 고정) 안에 빨간 띠로 크게 «⚠ 이 주문으로 이미 만든 티켓이 N건» + 티켓 칩(#번호 · 품목 · 유형 방향 · 상태 · 날짜 · 누르면 그 티켓으로) · [등록] 때 한 번 더 묻는다(목록 + 이어지는 티켓 · 취소하면 안 만든다)(제니: «③ 에 작게 떠서 중복으로 만든다»). 품목 기준 ③ «고른 품목에 이미 N건» 은 그대로. SQL 없음. -->
 <!-- v20261202g_settle_suggest_tiles -->
@@ -23691,7 +23693,9 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
       //   ★ 숫자만 남겨 «한 번 더» 맞춘다 — 더하기만 하므로 지금 찾히던 것은 그대로 찾힌다.
       //   ★ 숫자가 아예 없는 검색어(이름·상품명)에는 아무 영향이 없다.
       const sd = csDigits(s);
-      out = out.filter(t=>['order_id','order_item_code','orderer_name','orderer_phone',
+      const exactNo = csTicketNoExact(s);
+      if(exactNo!=null) out = out.filter(t=>+t.id===exactNo);
+      else out = out.filter(t=>['order_id','order_item_code','orderer_name','orderer_phone',
         'receiver_name','receiver_phone','product_name','supplier_name','zendesk_id']
         .some(k=>String(t[k]||'').toLowerCase().includes(s))
         || (sd.length>=4 && ['orderer_phone','receiver_phone']
@@ -24068,7 +24072,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
       </div>
       <div style={{display:'flex',alignItems:'center',gap:6,flexShrink:0}}>
         <input value={q} onChange={e=>setQ(e.target.value)}
-          placeholder="주문번호 · 고객명 · 연락처 · 공급사 · 옛 티켓번호"
+          placeholder="주문번호 · 고객명 · 연락처 · 공급사 · 옛 티켓번호 · #티켓번호"
           style={{width:'clamp(320px, 30vw, 520px)',fontSize:12,padding:'6px 10px',boxSizing:'border-box',
             background:'var(--bg)',border:'1px solid '+CS_LINE,color:'var(--text)',
             borderRadius:6,fontFamily:'inherit'}}/>
@@ -29273,11 +29277,19 @@ function csQsPhoneVariants(d){
 }
 // ★ 2026-11-25 — 티켓 «DB 검색» 조건을 한 곳에서 만든다. 빠른 검색과 티켓 목록 검색이 같이 쓴다
 //   (두 곳에 베껴 두면 한쪽만 칸이 늘어 «여기선 찾히는데 저기선 안 찾힌다» 가 생긴다).
+// «#숫자» 면 그 번호(정확히 일치 검색) · 아니면 null.
+function csTicketNoExact(term){
+  const m = String(term||'').trim().match(/^#\s*(\d{1,9})$/);
+  return m ? +m[1] : null;
+}
 function csTicketSearchTerm(q){
   // PostgREST «or» 문법을 깨는 글자는 뺀다.
   return String(q||'').trim().replace(/[,()%*\\]/g,' ').replace(/\s+/g,' ').trim();
 }
 function csTicketSearchConds(term){
+  // ★ «#1543» 처럼 # 을 붙이면 티켓 번호만 «딱 그 번호» 로 찾는다(제니 12-02) — 숫자만 치면 전처럼 모든 칸에서.
+  const exact = csTicketNoExact(term);
+  if(exact!=null) return [`id.eq.${exact}`];
   const conds = ['order_id','order_item_code','orderer_name','orderer_phone','receiver_name',
     'receiver_phone','product_name','supplier_name','zendesk_id']
     .map(k=>`${k}.ilike.%${term}%`);
