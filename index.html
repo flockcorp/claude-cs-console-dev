@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261202f_settle_suggest_button -->
+<!-- (2026-12-02 f) 💰 티켓 💡 정산 제안 — 카페24 조회는 [제안 보기] 를 눌렀을 때만(티켓 열 때 자동 조회 안 함) · [지우기] 는 늘 보임(두 칸 다 비면 흐림 · 조회 전에도) · 운영팀만(그대로). 정산 마감 시점은 지나간 시각만 넣는다(화면 + SQL settle_closing_set 검사)(제니). SQL = sql/settle_closings.sql 다시 적용. -->
 <!-- v20261202e_settle_suggest_csqty -->
 <!-- (2026-12-02 e) 💰 티켓 💡 정산 제안 — 상품금액 수량을 티켓 ① «CS 접수 수량» 으로(고치는 중인 값 그대로 따라감 · 비었으면 카페24 주문 수량) · 근거에 «× 1 (CS 접수 수량 · 주문 수량 2)» 처럼 둘을 함께 적음(제니). SQL 없음. -->
 <!-- v20261202d_settle_suggest_clear -->
@@ -27418,17 +27420,34 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
     } catch(e){ setErr(String(e&&e.message||e)); }
     finally{ setBusy(false); }
   };
-  useEffect(()=>{ setInfo(null); setFlip(false); load(); },[orderItemCode]);
+  // ★ 카페24 조회는 [제안 보기] 를 눌렀을 때만(제니 12-02) — 티켓을 열 때마다 부르지 않는다.
+  useEffect(()=>{ setInfo(null); setClosing(undefined); setErr(''); setFlip(false); },[orderItemCode]);
   if(!orderItemCode) return null;
+  const blank = (v)=> v==null || String(v).trim()==='';
+  const sbtn = (on)=>({padding:'5px 12px',borderRadius:6,fontSize:11.5,fontFamily:'inherit',fontWeight:600,
+    border:on?'none':'1px solid var(--border)',background:on?'var(--primary)':'transparent',
+    color:on?'#fff':'var(--text)',cursor:'pointer'});
+  // [지우기] 는 늘 보인다(제니 12-02 «없네?») — 두 칸이 다 비었으면 흐리게.
+  const hasVal = !blank(fee) || !blank(ship);
+  const clearBtn = onClear ? (
+    <button data-sg-clear disabled={!hasVal} onClick={onClear}
+      title={hasVal ? '정산 상품금액·정산 배송료 두 칸을 비웁니다 (저장해야 반영)' : '두 칸 다 비어 있습니다'}
+      style={{...sbtn(false), color:'var(--red-ink)', opacity:hasVal?1:.45, cursor:hasVal?'pointer':'default'}}>지우기</button>) : null;
   const box = {border:'1px solid var(--border)',borderLeft:'3px solid var(--yellow)',borderRadius:8,padding:'10px 12px',
     margin:'0 0 10px',fontSize:12,lineHeight:1.55,color:'var(--text)',background:'var(--card)'};
   const title = <span style={{fontWeight:800,fontSize:12.5}}>💡 정산 제안</span>;
   if(busy && !info) return <div style={box} data-settle-suggest>{title} <span style={{color:'var(--sub)'}}>· 카페24에서 계산하는 중…</span></div>;
+  if(!info && !err) return (
+    <div style={{...box, display:'flex', alignItems:'center', gap:8, flexWrap:'wrap'}} data-settle-suggest>
+      {title}
+      <button data-sg-open onClick={load} style={sbtn(true)}>제안 보기</button>
+      {clearBtn}
+      <span style={{fontSize:11,color:'var(--sub)'}}>카페24 반품·취소·교환 기록과 정산 마감 시점으로 계산합니다</span>
+    </div>);
   if(err) return <div style={box} data-settle-suggest>{title} <span style={{color:'var(--sub)'}}>· 못 만들었습니다 — {err}</span>
     {' '}<a onClick={load} style={{color:'var(--accent)',cursor:'pointer',fontWeight:600}}>다시</a></div>;
   if(!info || closing===undefined) return null;
   const s = csSettleSuggestCalc(info, closing, flip, csQty);
-  const blank = (v)=> v==null || String(v).trim()==='';
   const canFee = !s.person && s.fee!=null && blank(fee), canShip = !s.person && s.ship!=null && blank(ship);
   const differs = (v,x)=> !blank(v) && x!=null && Number(String(v).replace(/,/g,''))!==x;
   const won = (v)=> (v>0?'+':'')+Number(v).toLocaleString();
@@ -27443,6 +27462,7 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
         <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:6}}>
           {title}{pill('var(--warn-ink)','✍ 직접 입력')}</div>
         <div style={{color:'var(--sub)'}}>{s.reason}</div>
+        {clearBtn && <div style={{marginTop:8}}>{clearBtn}</div>}
       </div>);
   }
   const verdictInk = s.settled ? 'var(--ok-ink)' : 'var(--sub)';
@@ -27458,9 +27478,6 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
       {differs(cur, v) && <div style={{fontSize:11,color:'var(--warn-ink)',fontWeight:700,marginTop:3}}>
         ⚠ 지금 칸 값 {Number(String(cur).replace(/,/g,'')).toLocaleString()} — 제안과 달라 덮지 않습니다</div>}
     </div>);
-  const sbtn = (on)=>({padding:'5px 12px',borderRadius:6,fontSize:11.5,fontFamily:'inherit',fontWeight:600,
-    border:on?'none':'1px solid var(--border)',background:on?'var(--primary)':'transparent',
-    color:on?'#fff':'var(--text)',cursor:'pointer'});
   return (
     <div style={box} data-settle-suggest>
       {/* 머리 — 무엇(종류)이 어떻게(판정) */}
@@ -27498,9 +27515,7 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
         <button data-sg-flip onClick={()=>setFlip(x=>!x)} style={sbtn(false)}>
           {s.settled ? '«정산 안 됨» 으로 바꾸기' : '«정산됨» 으로 바꾸기'}</button>
         {/* 잘못 채웠을 때 되돌리는 길(제니 12-02) — 두 칸을 비운다 · 저장 전이라 [저장] 을 눌러야 반영 */}
-        {onClear && (!blank(fee) || !blank(ship)) &&
-          <button data-sg-clear onClick={onClear} title="정산 상품금액·정산 배송료 두 칸을 비웁니다 (저장해야 반영)"
-            style={{...sbtn(false), color:'var(--red-ink)'}}>지우기</button>}
+        {clearBtn}
       </div>
       <div style={{fontSize:10.5,color:'var(--sub)',marginTop:7,lineHeight:1.5}}>
         ⓘ 카페24는 철회된 신청(예: 교환 신청 → 철회 → 반품)을 남기지 않습니다. 마감 전에 다른 신청이 있었다면 [바꾸기]를 눌러 주세요.</div>
@@ -27531,6 +27546,8 @@ function CsSettleClosings(){
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(at)){ toast('마감 시점(날짜·시각)을 넣어 주세요.','warn'); return; }
     const sec = at.length===16 ? at+':00' : at;
     const iso = sec+'+09:00';
+    // 마감은 «지나간 시점» 만 넣는다(제니 12-02 — 마감이 끝나야 정확한 시점을 안다).
+    if(new Date(iso).getTime() > Date.now()){ toast('마감 시점이 아직 오지 않았습니다 — 마감이 끝난 뒤에 넣어 주세요.','warn'); return; }
     const had = (rows||[]).find(r=>r.month===month);
     if(!window.confirm(month+' 정산 마감 시점을 '+sec.replace('T',' ')+' (한국 시간)으로 '+(had?'바꿉니다.\n지금 값: '+kstSec(had.closed_at):'등록합니다.'))) return;
     setBusy(true);
