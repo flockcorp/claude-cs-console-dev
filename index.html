@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203i_new_version_bar -->
+<!-- (2026-12-03 i) 🔄 새 버전 알림 띠(제니 «진행해줘»). 열린 창이 1분 뒤 · 5분마다 · 창으로 돌아올 때(1분에 한 번까지) 같은 주소 index.html 둘째 줄 버전을 읽어 내 버전과 다르면 화면 위 가운데 띠 «🔄 콘솔 새 버전이 올라왔습니다. 저장할 것을 저장한 뒤 새로고침해 주세요. [새로고침] ✕». [새로고침] = 작성 중이면 csConfirmLeaveAll 로 먼저 묻고(브라우저 기본 창은 안 겹치게 __csReloading) 다시 읽기. ✕ = 이번 버전은 그만(더 새 버전이 오면 또). 왜: 13:06 에 올린 공급사 코드 수정이 그 전에 연 창에선 안 돌아 15:23 #2200 이 «자체공급». 못 읽으면 조용히. SQL 없음. ★ dev 전용. -->
 <!-- v20261203h_toast_link_search_narrow -->
 <!-- (2026-12-03 h) 🎫 ①티켓 등록·상세 저장 알림(우측 하단 토스트)에 티켓 번호 · 누르면 그 티켓이 열린다(제니). toast() 에 opts.onClick(+linkLabel·linkTitle) — 끝에 «티켓 열기 ›» · 손 모양 · ✕ 는 닫기만. 등록 = «티켓 #N 을 만들었습니다» / 묶음 «티켓 N건 … 메인 #M · 서브 #a · #b»(누르면 메인) · 상세 = «티켓 #N — 진행중으로 저장했습니다». ②티켓 목록 검색칸 30vw→17vw(1600 폭 480→272px · clamp 220~300) — 칩 줄에 자리(제니) · 안내 글 «주문번호 · 고객 · 연락처 · 공급사 · #번호» · 전체는 title(«옛 티켓번호» 낱말은 뺌 — 제니 · 검색은 그대로 됨). SQL 없음. ★ dev 전용. -->
 <!-- v20261203g_dup_confirm_box_detail_refresh -->
@@ -1966,6 +1968,70 @@ function toast(message, type, opts){
   start();
   return remove;
 }
+
+// ── 새 버전 알림(12-03 제니) ──────────────────────────────────────────────
+//   🔴 왜: 새 판이 올라가도 «이미 열어 둔 창» 은 새로고침 전까지 옛 코드로 돈다.
+//     12-03 13:06 에 공급사 코드 수정을 올렸는데, 그 전에 연 창에서 15:23 에 등록한 #2200 이
+//     옛 길로 «자체공급» 이 들어갔다. 고쳐 놓고도 고치기 전처럼 일하는 셈이다.
+//   → 몇 분마다(그리고 창으로 돌아올 때) 같은 주소의 index.html «둘째 줄» 버전을 읽어
+//     내 버전과 다르면 화면 위에 띠: «새 버전이 올라왔습니다 … [새로고침]».
+//   ★ 내 버전 = 이 문서 둘째 줄 주석(<!-- vYYYYMMDDx_… -->) — 판마다 손으로 적는 그 줄이라 따로 숫자를 안 둔다.
+//   ★ 작성 중이면 새로고침 전에 묻는다(csConfirmLeaveAll · 브라우저 기본 창이 한 번 더 뜨지 않게 표시).
+//   ★ 못 읽으면(오프라인·로컬 파일) 조용히 넘어간다 — 알림이 일을 막으면 안 된다.
+const CS_VER_RE = /<!--\s*(v\d{8}[a-z]?[A-Za-z0-9_]*)\s*-->/;
+function csMyVersion(){
+  try{
+    for(const n of document.childNodes){ if(n.nodeType===8){ const m = ('<!--'+n.nodeValue+'-->').match(CS_VER_RE); if(m) return m[1]; } }
+    for(const n of document.documentElement.childNodes){ if(n.nodeType===8){ const m = ('<!--'+n.nodeValue+'-->').match(CS_VER_RE); if(m) return m[1]; } }
+  }catch(_e){}
+  return null;
+}
+let csVerShown = null, csVerLastCheck = 0;
+async function csCheckNewVersion(force){
+  const mine = csMyVersion();
+  if(!mine || !/^https?:/.test(location.protocol)) return;
+  const now = Date.now();
+  if(!force && now - csVerLastCheck < 60*1000) return;
+  csVerLastCheck = now;
+  try{
+    const r = await fetch(location.pathname + '?ver=' + now, {cache:'no-store'});
+    if(!r.ok) return;
+    const head = (await r.text()).slice(0, 600);
+    const m = head.match(CS_VER_RE);
+    if(!m || m[1]===mine || m[1]===csVerShown) return;
+    csVerShown = m[1];
+    csShowNewVersionBar(m[1]);
+  }catch(_e){}
+}
+function csShowNewVersionBar(ver){
+  let bar = document.getElementById('csNewVerBar');
+  if(!bar){
+    bar = document.createElement('div'); bar.id = 'csNewVerBar';
+    bar.setAttribute('role','status');
+    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:'+(document.documentElement.classList.contains('cs-dev')?36:10)+'px;'+
+      'z-index:7000;display:flex;align-items:center;gap:12px;padding:9px 10px 9px 16px;border-radius:10px;'+
+      'background:#16233F;color:#fff;border:1px solid #F6AD09;box-shadow:0 8px 28px rgba(0,0,0,.35);font-size:13px;font-family:inherit;line-height:1.4';
+    const msg = document.createElement('span'); msg.className = 'csNewVerMsg';
+    const go = document.createElement('button'); go.type='button'; go.textContent='새로고침';
+    go.style.cssText = 'padding:6px 14px;border-radius:7px;border:none;background:#F6AD09;color:#16233F;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit';
+    go.onclick = ()=>{
+      if(typeof csConfirmLeaveAll==='function' && !csConfirmLeaveAll()) return;
+      window.__csReloading = true;
+      location.reload();
+    };
+    const x = document.createElement('button'); x.type='button'; x.textContent='✕'; x.title='나중에(다음 새 버전 때 다시 알립니다)';
+    x.style.cssText = 'padding:4px 6px;border:none;background:transparent;color:#AFC0DC;cursor:pointer;font-size:13px;font-family:inherit';
+    x.onclick = ()=>bar.remove();
+    bar.appendChild(msg); bar.appendChild(go); bar.appendChild(x);
+    document.body.appendChild(bar);
+  }
+  bar.querySelector('.csNewVerMsg').innerHTML = '🔄 <b>콘솔 새 버전이 올라왔습니다.</b> 저장할 것을 저장한 뒤 새로고침해 주세요.';
+  bar.setAttribute('data-new-ver', ver);
+}
+setTimeout(()=>csCheckNewVersion(true), 60*1000);
+setInterval(()=>csCheckNewVersion(true), 5*60*1000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) csCheckNewVersion(false); });
+window.addEventListener('focus', ()=>csCheckNewVersion(false));
 
 // ── 조회·저장 실패를 화면에 드러낸다 ──────────────────────────────────
 // 권한 체계(RLS) 도입 후로는 막힌 조회가 '오류'가 아니라 '0건'으로 돌아온다.
@@ -30300,6 +30366,7 @@ function csConfirmLeaveAll(){
   return confirm(CS_LEAVE_MSG);
 }
 window.addEventListener('beforeunload', e=>{
+  if(window.__csReloading) return;   // 새 버전 띠의 [새로고침] — 이미 csConfirmLeaveAll 로 물었다
   if(Object.keys(csLeaveGuards).some(csTabDirty)){ e.preventDefault(); e.returnValue=''; }
 });
 function useCsLeaveGuard(hasUnsaved){
