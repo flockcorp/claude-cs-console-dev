@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- v20261203h_toast_link_search_narrow -->
-<!-- (2026-12-03 h) 🎫 ①티켓 등록·상세 저장 알림(우측 하단 토스트)에 티켓 번호 · 누르면 그 티켓이 열린다(제니). toast() 에 opts.onClick(+linkLabel·linkTitle) — 끝에 «티켓 열기 ›» · 손 모양 · ✕ 는 닫기만. 등록 = «티켓 #N 을 만들었습니다» / 묶음 «티켓 N건 … 메인 #M · 서브 #a · #b»(누르면 메인) · 상세 = «티켓 #N — 진행중으로 저장했습니다». ②티켓 목록 검색칸 30vw→17vw(1600 폭 480→272px · clamp 220~300) — 칩 줄에 자리(제니) · 안내 글 «주문번호 · 고객 · 연락처 · 공급사 · #번호» · 전체는 title. SQL 없음. ★ dev 전용. -->
+<!-- (2026-12-03 h) 🎫 ①티켓 등록·상세 저장 알림(우측 하단 토스트)에 티켓 번호 · 누르면 그 티켓이 열린다(제니). toast() 에 opts.onClick(+linkLabel·linkTitle) — 끝에 «티켓 열기 ›» · 손 모양 · ✕ 는 닫기만. 등록 = «티켓 #N 을 만들었습니다» / 묶음 «티켓 N건 … 메인 #M · 서브 #a · #b»(누르면 메인) · 상세 = «티켓 #N — 진행중으로 저장했습니다». ②티켓 목록 검색칸 30vw→17vw(1600 폭 480→272px · clamp 220~300) — 칩 줄에 자리(제니) · 안내 글 «주문번호 · 고객 · 연락처 · 공급사 · #번호» · 전체는 title(«옛 티켓번호» 낱말은 뺌 — 제니 · 검색은 그대로 됨). SQL 없음. ★ dev 전용. -->
 <!-- v20261203g_dup_confirm_box_detail_refresh -->
 <!-- (2026-12-03 g) 🎫 ①티켓 중복 알림을 모두 콘솔 안 확인 창(csConfirmBox)으로(제니 «중복 알림은 다 이 모양») — 등록 빨간 띠의 티켓 칩 · ③ «고른 품목에 이미 N건» 의 [티켓 이동] 두 곳(이력 적어 둔 것이 함께 안 옮겨진다는 확인 · 단추 «이동»). ②티켓 «상세» ③ 상품 CS 정보도 탭이 다시 앞으로 올 때 다시 읽는다(prodTRef · loadProdD) — f 판은 등록만이었다(제니 «등록·상세 둘 다 안 됨»). 시험 editflow.js: 실제로 [수정 바로하기] → 상품 관리 탭 → 원래 탭 클릭, 등록·상세 모두 새 값. SQL 없음. ★ dev 전용. -->
 <!-- v20261203f_confirm_box_prod_refresh -->
@@ -24109,7 +24109,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
               안내 글은 칸에 들어가게 줄이고, 전체 목록은 마우스를 올리면(title) 보인다. */}
         <input value={q} onChange={e=>setQ(e.target.value)}
           placeholder="주문번호 · 고객 · 연락처 · 공급사 · #번호"
-          title="주문번호 · 고객명 · 연락처 · 공급사 · 옛 티켓번호 · #티켓번호 로 찾습니다"
+          title="주문번호 · 고객명 · 연락처 · 공급사 · #티켓번호 로 찾습니다"
           style={{width:'clamp(220px, 17vw, 300px)',fontSize:12,padding:'6px 10px',boxSizing:'border-box',
             background:'var(--bg)',border:'1px solid '+CS_LINE,color:'var(--text)',
             borderRadius:6,fontFamily:'inherit'}}/>
