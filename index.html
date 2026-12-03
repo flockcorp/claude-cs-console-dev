@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203l_cs_qty_confirm -->
+<!-- (2026-12-03 l) 🎫 티켓 등록 — 주문 수량 2개 이상인 품목에서 CS 접수 수량이 주문 수량과 다르면 [등록] 때 콘솔 안 확인 창(csConfirmBox) «🔴 CS 접수 수량이 주문 수량과 다릅니다. CS 접수 수량이 맞는지 확인해주세요.» + 품목별 주문 수량·CS 접수 수량 · [이대로 등록]/[취소](제니 «수량 고치는 걸 자주 놓친다»). 중복 확인 창 다음에 뜬다. 등록(처음 저장)에서만 · 상세 저장은 안 물음. SQL 없음. ★ dev 전용. -->
 <!-- v20261203k_settle_nofee_blank -->
 <!-- (2026-12-03 k) 💰 정산 양식 — 수수료표에 맞는 줄이 없는 건은 «확인 필요» 가 아니라 M열 빈칸(제니 «등록 안 된 경우는 그냥 값 없이»). j 판에서 상품금액이 있으면 확인 필요로 올리던 것을 뺌. 카페24 조회 실패·수령인 없음·기간 겹침·단가 안 나뉨은 그대로 «확인 필요». SQL 없음. ★ dev 전용. -->
 <!-- v20261203j_settle_retry_check_col -->
@@ -31054,6 +31056,24 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
           '\n\n그래도 새 티켓을 이어서 등록할까요?\n(이력만 더할 일이면 [취소] 후 위 띠에서 그 티켓을 여세요)',
       });
       if(!okGo) return;
+    }
+    // ★ CS 접수 수량 확인(제니 12-03 «체크해서 고치는 걸 자주 놓친다») — 주문 수량 2개 이상인 품목에서
+    //   CS 접수 수량이 주문 수량과 다르면 등록 전에 한 번 묻는다. 등록 화면(처음 저장)에서만.
+    if(!noOrder){
+      const qtyDiff = chosen.map(i=>{
+        const oq = parseInt((itemF[i.code]||{}).order_qty,10), cq = parseInt(qtyOf(i.code),10);
+        return (oq>=2 && cq>0 && cq!==oq) ? {i, oq, cq} : null;
+      }).filter(Boolean);
+      if(qtyDiff.length){
+        const okQty = await csConfirmBox({
+          alert: '🔴 CS 접수 수량이 주문 수량과 다릅니다.\n\nCS 접수 수량이 맞는지 확인해주세요.',
+          text: qtyDiff.map(x=>'  …'+x.i.code.slice(-3)+' · '+String(x.i.product_name||'').slice(0,30)+
+                  '\n      주문 수량 '+x.oq+'개 · CS 접수 수량 '+x.cq+'개').join('\n')+
+                '\n\n이 수량으로 등록할까요?\n([취소] 를 누르면 수량을 고칠 수 있습니다)',
+          ok:'이대로 등록',
+        });
+        if(!okQty) return;
+      }
     }
     const st = stageOverride || newStage;
     setBusy(true);
