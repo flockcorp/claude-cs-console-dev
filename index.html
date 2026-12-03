@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203n_bulk_stage_note -->
+<!-- (2026-12-03 n) 🎫 티켓 목록 일괄 [상태 바꾸기] 에 이력 글 칸(제니 «상태만이 아니라 이력도 일괄로»). 상태 고르기 옆에 «누가»(고객·원룸만들기·공급사 · 기본 원룸만들기) + 글 칸(비워도 됨 · 글 길이만큼 커짐). 적으면 바뀐 티켓마다 상세 화면과 같은 «기록» 줄 + 그 뒤 «상태 : -> X (목록에서 N건 함께 바꿈)» 줄. 확인은 콘솔 안 확인 창(csConfirmBox)으로 바꾸고 적은 글을 함께 보여 줌. 일괄 이력 줄 모두 attachments:[] · direction_after(10-12 not-null 함정). 담당자·리체크 일괄은 그대로. SQL 없음. ★ dev 전용. -->
 <!-- v20261203m_chip_clears_search -->
 <!-- (2026-12-03 m) 🎫 티켓 목록 — 검색 중에 칩을 누르면 검색어를 비우고 그 칩 목록을 보여 준다(제니). 전엔 검색이 칩을 무시해서, 칩을 눌러도 검색 결과가 그대로 남아 «그 칩에 해당 없는 티켓» 이 떠 있었다. SQL 없음. ★ dev 전용. -->
 <!-- v20261203l_cs_qty_confirm -->
@@ -23930,7 +23932,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   //   묶어서 한 줄만 남기면 나중에 그 티켓 하나를 열었을 때 «왜 바뀌었는지» 가 없다.
   // ★ 값 변경 이력의 모양은 상세 화면과 «같다»(side:'원룸만들기' · action:'수정').
   //   같은 일을 두 화면이 다른 모양으로 남기면 이력을 세로로 읽을 수 없다.
-  const applyBulk = async (patch, lines)=>{
+  const applyBulk = async (patch, lines, noteIn)=>{
     if(!pickedIds.length) return;
     setBulkBusy(true);
     // ★★★ **«몇 건이 실제로 바뀌었나» 를 센다**(2026-09-16 제니 지시).
@@ -23976,11 +23978,21 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
     }
     // ★ 이력도 «바뀐 건» 에만, 그 수로 적는다. 안 바뀐 티켓에 「바꿨다」는 줄이 남으면
     //   이력이 사실과 다른 말을 한다.
-    const evs = doneIds.map(id=>({
-      ticket_id:id, side:'원룸만들기', action:'수정', actor:currentUserEmail,
-      note: lines.join('\n')+'\n(목록에서 '+doneIds.length+'건 함께 바꿈)',
-      stage_after: patch.stage || null,
-    }));
+    // ★ 함께 적은 이력 글(제니 12-03 · 상태 바꾸기)은 상세 화면의 «기록» 줄과 같은 모양으로, 바뀐 티켓마다 하나씩.
+    //   글 줄을 먼저 · 값 변경 줄을 뒤에(상세와 같은 차례).
+    // ★★ 여러 줄을 한 번에 넣을 때는 모든 줄에 attachments 를 «꼭» 적는다(2026-10-12 운영 오류 —
+    //   한 줄에만 있으면 나머지 줄이 null 이 되어 not-null 위반으로 «둘 다» 안 남았다).
+    const dirOf = (id)=> ((pageList.find(x=>x.id===id)||{}).direction) || null;
+    const evs = [];
+    doneIds.forEach(id=>{
+      if(noteIn && noteIn.note) evs.push({
+        ticket_id:id, side:noteIn.side||'원룸만들기', action:'기록', actor:currentUserEmail,
+        note: noteIn.note, stage_after: patch.stage || null, direction_after: dirOf(id), attachments: []});
+      evs.push({
+        ticket_id:id, side:'원룸만들기', action:'수정', actor:currentUserEmail,
+        note: lines.join('\n')+'\n(목록에서 '+doneIds.length+'건 함께 바꿈)',
+        stage_after: patch.stage || null, direction_after: dirOf(id), attachments: []});
+    });
     // ★ 이력이 실패해도 저장을 되돌리지 않는다(환불 이력에서 정한 원칙 그대로).
     const {error:e2} = await sb.from('cs_ticket_events').insert(evs);
     csEventFail(e2, '값은 '+doneIds.length+'건 바뀌었지만 이력이 남지 않았습니다.');
@@ -35687,7 +35699,11 @@ function CsSupplierDraft({rows, events, photoMap, supMap, busy, onSent, onBack, 
 function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster, role, stageRoles,
                       onApply, onClose}){
   const [v,setV] = useState('');
-  useEffect(()=>{ setV(''); },[what]);
+  // ★ 상태 바꾸기 때 이력도 함께(제니 12-03) — 적은 글을 고른 티켓 모두에 «기록» 으로 남긴다.
+  //   누가(고객·원룸만들기·공급사)는 상세 화면 이력과 같은 셋 · 기본 원룸만들기(상세와 같음).
+  const [note,setNote] = useState('');
+  const [nSide,setNSide] = useState('원룸만들기');
+  useEffect(()=>{ setV(''); setNote(''); setNSide('원룸만들기'); },[what]);
   // ★ 색은 바깥 바와 «같은 표» 에서 온다(csBulkBarPalette) — 두 곳에 적으면
   //   판만 바뀌고 단추는 그대로인 화면이 나온다(2026-09-09 라이트 대응).
   const BP = csBulkBarPalette();
@@ -35703,7 +35719,7 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
     cursor:'pointer',whiteSpace:'nowrap',background:BP.altBg,
     border:'1px solid '+BP.altBd,color:BP.altFg};
 
-  const run = ()=>{
+  const run = async ()=>{
     if(!v && what!=='recheck') return;
     let patch = null, line = '';
     if(what==='assignee'){ patch = {assignee:v}; line = '담당자 : -> '+csShortUser(v); }
@@ -35717,10 +35733,19 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
       line = '리체크 : -> ' + (v || '없음');
     }
     if(!patch) return;
-    if(!confirm(count+'건의 '+({assignee:'담당자',stage:'상태',recheck:'리체크 날짜'}[what])
-      +' 를 한 번에 바꿉니다.\n\n'+line.replace(' : -> ',' → ')
-      +'\n\n되돌리려면 건마다 다시 고쳐야 합니다. 진행할까요?')) return;
-    onApply(patch, [line]);
+    const nt = what==='stage' ? note.trim() : '';
+    const ok = await csConfirmBox({
+      text: count+'건의 '+({assignee:'담당자',stage:'상태',recheck:'리체크 날짜'}[what])
+        +' 를 한 번에 바꿉니다.\n\n'+line.replace(' : -> ',' → ')
+        +(what==='stage'
+          ? (nt ? '\n\n이력에 남길 내용 ('+nSide+') — '+count+'건 모두에 남습니다:\n'+nt
+                : '\n\n이력에 남길 내용은 비어 있습니다 (상태 변경만 기록됩니다).')
+          : '')
+        +'\n\n되돌리려면 건마다 다시 고쳐야 합니다. 진행할까요?',
+      ok: count+'건에 적용',
+    });
+    if(!ok) return;
+    onApply(patch, [line], nt ? {note:nt, side:nSide} : null);
   };
 
   return (
@@ -35743,6 +35768,19 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
           {CS_STAGES.filter(x=>csStageAllows(stageRoles, x.id, role))
             .map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
         </select>
+      )}
+      {what==='stage' && (
+        <>
+          <select value={nSide} onChange={e=>setNSide(e.target.value)} style={inp}
+            title="이력의 «누가» — 상세 화면 이력과 같습니다" data-bulk-note-side>
+            {CS_SIDES.map(s=><option key={s} value={s}>{s}</option>)}
+          </select>
+          <textarea value={note} onChange={e=>setNote(e.target.value)} rows={1} data-bulk-note
+            placeholder={'이력에 남길 내용 — '+count+'건 모두에 남습니다 (비워도 됩니다)'}
+            onInput={e=>{ e.target.style.height='auto'; e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'; }}
+            style={{...inp, width:'clamp(220px, 26vw, 420px)', resize:'none', lineHeight:1.4,
+              minHeight:28, maxHeight:120, overflowY:'auto', verticalAlign:'middle'}}/>
+        </>
       )}
       {what==='recheck' && (
         <>
