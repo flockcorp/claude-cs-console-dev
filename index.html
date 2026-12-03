@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203a_settle_unit_price -->
+<!-- (2026-12-03 a) 💰 정산 양식 I열(옵션+판매가) = 정산 상품금액 ÷ 수량(H) · J열(상품구매금액) = 정산 상품금액 그대로 — 전엔 I 에도 합계가 들어가 수량 2개 이상이면 I×H ≠ J 였다(제니). 나누어떨어지지 않으면 I 는 비우고 «확인할 것» 에 올린다(제니 ⓑ). 내려받기 전 확인 창 문구를 건마다 «무엇이 빈칸인지» 로. SQL 없음. -->
 <!-- v20261202i_ticket_search_hash -->
 <!-- (2026-12-02 i) 🔎 티켓 검색 — «#1543» 처럼 # + 숫자로 치면 티켓 번호가 «딱 그 번호» 인 티켓만(목록 검색칸 · 머리 빠른 검색 둘 다). 숫자만 치면 전처럼 번호·주문번호·연락처 등에 포함된 것 전부(제니). SQL 없음. -->
 <!-- v20261202h_new_ticket_order_dups -->
@@ -24200,15 +24202,19 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
                 const feeN  = res.rows.filter(r=>r[12]!=='').length;
                 const codeN = res.rows.filter(r=>r[21]!=='').length;
                 if(res.issues.length){
-                  const msg = '확인이 필요한 건이 '+res.issues.length+'건 있습니다 — 이 건들은 수수료·자체품목코드가 빈칸으로 나갑니다.\n\n'+
+                  // ★ 건마다 «무엇이 빈칸으로 나가는지» 를 적는다(제니 12-03 — 단가 나눗셈 건이 더해짐).
+                  const msg = '⚠ 확인이 필요한 건이 '+res.issues.length+'건 있습니다.\n\n'+
                     res.issues.slice(0,12).map(x=>'#'+x.id+' · '+x.why).join('\n')+
-                    (res.issues.length>12 ? '\n… 외 '+(res.issues.length-12)+'건' : '')+'\n\n그래도 내려받을까요?';
+                    (res.issues.length>12 ? '\n… 외 '+(res.issues.length-12)+'건' : '')+
+                    '\n\n[확인] 을 누르면 이대로 내려받습니다. 파일에서 빈칸을 채우거나, 취소하고 티켓을 고친 뒤 다시 받아 주세요.';
                   if(!window.confirm(msg)) return;
                 }
                 const d = new Date(), pad = x=>String(x).padStart(2,'0');
                 const stamp = d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
                 csCsvDownload('정산양식_'+stamp+'.csv', [CS_SETTLE_HEAD].concat(res.rows));
-                toast(src.length+'건 · 수수료 '+feeN+'건 · 자체품목코드 '+codeN+'건을 넣어 내려받았습니다.','success');
+                const chkN = new Set(res.issues.map(x=>x.id)).size;
+                toast(src.length+'건 · 수수료 '+feeN+'건 · 자체품목코드 '+codeN+'건을 넣어 내려받았습니다.'+
+                  (chkN ? ' (확인할 티켓 '+chkN+'건)' : ''), chkN ? 'warn' : 'success');
               }}
               title="정산 시스템 수기 반영 양식(26칸) — 수수료·자체품목코드는 수수료표에서 찾아 넣습니다"
               style={{padding:CS_LIST_BTN_PAD,
@@ -27268,7 +27274,7 @@ async function csSettleBuild(tickets, onStep){
     const qty = parseInt(t.cs_qty,10) || 1;
     let fee = '', code = '';
     if(!vc || !od){
-      issues.push({id:t.id, why: !vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다'});
+      issues.push({id:t.id, why:(!vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다')+' — 수수료·자체품목코드 빈칸'});
     } else {
       const hit = rules.filter(r=>r.variant_code===vc && r.start_date<=od && od<=r.end_date);
       const uniq = Array.from(new Set(hit.map(r=>csSettleKind(r.kind)+'|'+r.fee_type+'|'+Number(r.fee_amount))));
@@ -27293,7 +27299,14 @@ async function csSettleBuild(tickets, onStep){
     // ★ 이름의 괄호는 정산 시스템이 못 읽는다(제니 11-30) → 괄호 «글자만» 뺀다(안의 글은 둔다): «김하늘(회사)» → «김하늘회사».
     const noParen = (s)=> String(s||'').replace(/[()（）]/g,'').trim();
     if(t.order_item_code && (!rName || !rPhone)) issues.push({id:t.id, why:(!rName&&!rPhone ? '수령인·휴대전화' : !rName ? '수령인 이름' : '수령인 휴대전화')+'를 티켓·카페24 어디서도 못 찾았습니다'});
-    return [stamp, '', '', t.order_item_code||'', '', t.product_name||'', opt, qty, amt, amt, '', '', fee,
+    // ★ I(옵션+판매가) = 1개 값 · H = 수량 · J(상품구매금액) = I×H(제니 12-03). 티켓 «정산 상품금액» 은 수량을 곱한 합계
+    //   (💡 제안도 (판매가+옵션가)×수량) → I = 합계 ÷ 수량. 나누어떨어지지 않으면 I 를 비우고 확인할 것에 올린다(제니 ⓑ).
+    let unit = amt;
+    if(qty>1){
+      if(amt % qty === 0) unit = (amt / qty) || 0;   // || 0 = −0 막기
+      else { unit = ''; issues.push({id:t.id, why:'정산 상품금액 '+amt.toLocaleString()+'원이 수량 '+qty+'개로 나누어떨어지지 않습니다 — I열(옵션+판매가) 빈칸'}); }
+    }
+    return [stamp, '', '', t.order_item_code||'', '', t.product_name||'', opt, qty, unit, amt, '', '', fee,
       noParen(oName), noParen(rName), rPhone, '', typedir,
       t.settle_shipping_fee==null ? 0 : Number(t.settle_shipping_fee), '', '', code, t.supplier_name||'', '', '', ''];
   });
