@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203c_ticket_supplier_by_code -->
+<!-- (2026-12-03 c) 🎫 티켓 등록 품목 공급사를 카페24 «공급사 코드» 로 정한다(제니): 카페24 주문 품목의 공급사 이름이 코드와 어긋나 «추가_프리미엄 방수 매트커버» 가 «자체공급» 으로 떠 올인홈 품목과 묶이지 않았다(코드 S0000DJE = 올인홈). suppliers.cafe24_supplier_code 로 이름을 찾고, 못 찾으면 카페24 이름 그대로. SQL 없음. -->
 <!-- v20261203b_new_ticket_item_dups -->
 <!-- (2026-12-03 b) 🎫 티켓 등록 빨간 띠·등록 때 확인을 «주문번호» → «품목별 주문번호» 기준으로(제니): 품목을 고르면 그 품목으로 만든 티켓이 있을 때만 뜬다. 같은 주문의 다른 품목 티켓은 안 띄운다. SQL 없음. -->
 <!-- v20261203a_settle_unit_price -->
@@ -30539,6 +30541,17 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
   const fetchOne = async (code)=>{
     const {data,error} = await sb.functions.invoke('refund-fetch-order',{body:{order_id:code}});
     if(error || !data || !data.found) return null;
+    // ★ 공급사는 «코드» 로 정한다(제니 12-03). 카페24 주문 품목의 supplier_name 이 코드와 어긋날 때가 있다 —
+    //   «추가_프리미엄 방수 매트커버»(P0000XUZ) 는 supplier_id S0000DJE(올인홈)인데 이름은 «자체공급» 으로 온다
+    //   (20261130-0008367-02 · 20261125-0003223-02 실측). 이름을 믿으면 같은 공급사 품목과 묶이지 않는다.
+    //   → suppliers.cafe24_supplier_code 로 이름을 찾고, 있으면 그것을 쓴다. 못 찾으면 카페24 이름 그대로.
+    const sid = String((data.cafe24||{}).supplier_id||'').trim();
+    if(sid){
+      try{
+        const {data:sp} = await sb.from('suppliers').select('name').eq('cafe24_supplier_code', sid).limit(2);
+        if(sp && sp.length===1 && sp[0].name && sp[0].name!==data.supplier_name) data.supplier_name = sp[0].name;
+      }catch(_e){}
+    }
     // ★★ 결제수단은 카페24가 주인이다 — 사람이 옮겨 적을 값이 아니다(제니는 이미 그렇게
     //   되는 줄 알고 있었고, 그 편이 맞다). ref_payment_label 은 «계좌이체 (토스페이먼츠)»
     //   처럼 PG사까지 담은 한 줄이고, 엣지 함수가 옛 버전이면 없으므로 물러선다.
