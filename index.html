@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203o_bulk_stage_note_modal -->
+<!-- (2026-12-03 o) 🎫 n 판의 이력 칸을 바에서 빼고 «이력 창»(CsBulkNoteModal · 콘솔 안 창 · body portal)으로(제니 «알림창처럼» · «누가는 상세처럼 셋 중 고르기 · 드롭박스 아님»). 바에서 상태 고르고 [N건에 적용] → 창: 「N건의 상태 → X」 + 누가 알약 셋(기본 원룸만들기) + 글 칸(비워도 됨) + [취소]/[N건에 적용] · Esc 취소 · Ctrl+Enter 적용. 이 창이 곧 확인(따로 묻지 않음). 담당자·리체크 일괄은 csConfirmBox 그대로. 이력 남는 모양은 n 판과 같음. SQL 없음. ★ dev 전용. -->
 <!-- v20261203n_bulk_stage_note -->
 <!-- (2026-12-03 n) 🎫 티켓 목록 일괄 [상태 바꾸기] 에 이력 글 칸(제니 «상태만이 아니라 이력도 일괄로»). 상태 고르기 옆에 «누가»(고객·원룸만들기·공급사 · 기본 원룸만들기) + 글 칸(비워도 됨 · 글 길이만큼 커짐). 적으면 바뀐 티켓마다 상세 화면과 같은 «기록» 줄 + 그 뒤 «상태 : -> X (목록에서 N건 함께 바꿈)» 줄. 확인은 콘솔 안 확인 창(csConfirmBox)으로 바꾸고 적은 글을 함께 보여 줌. 일괄 이력 줄 모두 attachments:[] · direction_after(10-12 not-null 함정). 담당자·리체크 일괄은 그대로. SQL 없음. ★ dev 전용. -->
 <!-- v20261203m_chip_clears_search -->
@@ -35696,14 +35698,79 @@ function CsSupplierDraft({rows, events, photoMap, supMap, busy, onSent, onBack, 
 // ★ 담당자 목록은 «지금 목록에 있는 사람 + 나» 다. console_users 를 읽으려면 정책을
 //   함께 열어야 하는데(계정 화면과 한 몸이다), 그 전까지는 이 편이 정직하다 —
 //   있지도 않은 사람을 고르게 하는 것보다 낫다.
+// ── 일괄 상태 바꾸기 «이력 창» (제니 12-03) ─────────────────────────────────────
+// 바 안의 칸 대신 콘솔 안 창(csConfirmBox 와 같은 옷 · body 에 portal — 색 변수는 :root 라 안 끊긴다).
+// «누가» 는 상세 화면 이력과 같은 알약 셋(드롭박스 아님 · 기본 원룸만들기) · 글 칸은 상세의 밝은 판(CS_WRITE).
+// 내용은 비워도 된다(그러면 상태 변경 줄만 남는다). Esc·바깥 누름 = 취소 · Ctrl+Enter = 적용.
+function CsBulkNoteModal({count, stageLabel, onOk, onCancel}){
+  const [side,setSide] = useState('원룸만들기');
+  const [draft,setDraft] = useState('');
+  const taRef = useRef(null);
+  useEffect(()=>{ try{ taRef.current && taRef.current.focus(); }catch(_e){} },[]);
+  const ok = ()=> onOk(draft.trim(), side);
+  useEffect(()=>{
+    const onKey = (e)=>{
+      if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); onCancel(); }
+      else if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); e.stopPropagation(); ok(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return ()=> document.removeEventListener('keydown', onKey, true);
+  });
+  const btn = (primary)=>({padding:'8px 18px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:600,
+    ...(primary ? {background:'var(--primary)',color:'#fff',border:'1px solid var(--primary)'}
+                : {background:'transparent',color:'var(--sub)',border:'1px solid var(--border-strong,var(--border))'})});
+  return ReactDOM.createPortal((
+    <div data-bulk-note-modal onMouseDown={e=>{ if(e.target===e.currentTarget) onCancel(); }}
+      style={{position:'fixed',inset:0,zIndex:6000,background:'rgba(0,0,0,.45)',display:'flex',
+        alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{width:'min(560px,94vw)',maxHeight:'86vh',display:'flex',flexDirection:'column',
+        background:'var(--card)',color:'var(--text)',border:'1px solid var(--border)',borderRadius:12,
+        boxShadow:'0 12px 40px rgba(0,0,0,.35)',fontFamily:'inherit'}}>
+        <div style={{padding:'20px 22px 8px',overflowY:'auto',minHeight:0}}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:6}}>
+            {count}건의 상태 → <span style={{color:'var(--accent)'}}>{stageLabel}</span></div>
+          <div style={{fontSize:12,color:'var(--sub)',lineHeight:1.6,marginBottom:12}}>
+            아래에 적은 내용은 {count}건 모두의 이력에 남습니다. 비워 두면 상태 변경만 기록됩니다.</div>
+          <div style={{background:CS_WRITE.bg,border:'1px solid '+CS_WRITE.bd,borderRadius:10,padding:'10px 12px'}}>
+            <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:8}}>
+              <span style={{fontSize:11,color:CS_WRITE.sub,marginRight:2}}>누가</span>
+              {CS_SIDES.map(s=>{
+                const c = csSideStyleLight(s);
+                return (
+                <button key={s} type="button" data-bulk-note-side={s} onClick={()=>setSide(s)}
+                  style={{padding:'4px 11px',borderRadius:14,fontSize:11,fontFamily:'inherit',
+                    cursor:'pointer', background: side===s ? c.bg : CS_WRITE.field,
+                    border:'1px solid '+(side===s ? c.bd : CS_WRITE.btnBd),
+                    color: side===s ? c.fg : CS_WRITE.sub,
+                    fontWeight: side===s ? 700 : 400}}>{s}</button>
+                );
+              })}
+            </div>
+            <textarea ref={taRef} value={draft} onChange={e=>setDraft(e.target.value)} rows={4} data-bulk-note
+              placeholder="이력에 남길 내용 (비워도 됩니다)"
+              style={{width:'100%',boxSizing:'border-box',resize:'vertical',fontSize:12.5,lineHeight:1.6,
+                padding:'8px 10px',borderRadius:7,fontFamily:'inherit',background:CS_WRITE.field,
+                border:'1px solid '+CS_WRITE.fieldBd,color:CS_WRITE.text,colorScheme:'light',minHeight:90}}/>
+          </div>
+          <div style={{fontSize:11.5,color:'var(--sub)',marginTop:10}}>
+            되돌리려면 건마다 다시 고쳐야 합니다.</div>
+        </div>
+        <div style={{display:'flex',justifyContent:'flex-end',gap:8,padding:'12px 22px 18px'}}>
+          <button type="button" data-bulk-note-no onClick={onCancel} style={btn(false)}>취소</button>
+          <button type="button" data-bulk-note-ok onClick={ok} style={btn(true)}>{count}건에 적용</button>
+        </div>
+      </div>
+    </div>
+  ), document.body);
+}
+
 function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster, role, stageRoles,
                       onApply, onClose}){
   const [v,setV] = useState('');
   // ★ 상태 바꾸기 때 이력도 함께(제니 12-03) — 적은 글을 고른 티켓 모두에 «기록» 으로 남긴다.
   //   누가(고객·원룸만들기·공급사)는 상세 화면 이력과 같은 셋 · 기본 원룸만들기(상세와 같음).
-  const [note,setNote] = useState('');
-  const [nSide,setNSide] = useState('원룸만들기');
-  useEffect(()=>{ setV(''); setNote(''); setNSide('원룸만들기'); },[what]);
+  const [noteOpen,setNoteOpen] = useState(null);   // {patch,line} — 상태 바꾸기 이력 창
+  useEffect(()=>{ setV(''); setNoteOpen(null); },[what]);
   // ★ 색은 바깥 바와 «같은 표» 에서 온다(csBulkBarPalette) — 두 곳에 적으면
   //   판만 바뀌고 단추는 그대로인 화면이 나온다(2026-09-09 라이트 대응).
   const BP = csBulkBarPalette();
@@ -35733,19 +35800,16 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
       line = '리체크 : -> ' + (v || '없음');
     }
     if(!patch) return;
-    const nt = what==='stage' ? note.trim() : '';
+    // ★ 상태는 «이력 창» 에서 누가·내용을 받고 그 창이 곧 확인이다(제니 12-03 «바 말고 알림창처럼»).
+    if(what==='stage'){ setNoteOpen({patch, line}); return; }
     const ok = await csConfirmBox({
-      text: count+'건의 '+({assignee:'담당자',stage:'상태',recheck:'리체크 날짜'}[what])
+      text: count+'건의 '+({assignee:'담당자',recheck:'리체크 날짜'}[what])
         +' 를 한 번에 바꿉니다.\n\n'+line.replace(' : -> ',' → ')
-        +(what==='stage'
-          ? (nt ? '\n\n이력에 남길 내용 ('+nSide+') — '+count+'건 모두에 남습니다:\n'+nt
-                : '\n\n이력에 남길 내용은 비어 있습니다 (상태 변경만 기록됩니다).')
-          : '')
         +'\n\n되돌리려면 건마다 다시 고쳐야 합니다. 진행할까요?',
       ok: count+'건에 적용',
     });
     if(!ok) return;
-    onApply(patch, [line], nt ? {note:nt, side:nSide} : null);
+    onApply(patch, [line]);
   };
 
   return (
@@ -35769,18 +35833,11 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
             .map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
         </select>
       )}
-      {what==='stage' && (
-        <>
-          <select value={nSide} onChange={e=>setNSide(e.target.value)} style={inp}
-            title="이력의 «누가» — 상세 화면 이력과 같습니다" data-bulk-note-side>
-            {CS_SIDES.map(s=><option key={s} value={s}>{s}</option>)}
-          </select>
-          <textarea value={note} onChange={e=>setNote(e.target.value)} rows={1} data-bulk-note
-            placeholder={'이력에 남길 내용 — '+count+'건 모두에 남습니다 (비워도 됩니다)'}
-            onInput={e=>{ e.target.style.height='auto'; e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'; }}
-            style={{...inp, width:'clamp(220px, 26vw, 420px)', resize:'none', lineHeight:1.4,
-              minHeight:28, maxHeight:120, overflowY:'auto', verticalAlign:'middle'}}/>
-        </>
+      {noteOpen && (
+        <CsBulkNoteModal count={count} stageLabel={noteOpen.line.replace('상태 : -> ','')}
+          onCancel={()=>setNoteOpen(null)}
+          onOk={(nt, sd)=>{ const n = noteOpen; setNoteOpen(null);
+            onApply(n.patch, [n.line], nt ? {note:nt, side:sd} : null); }}/>
       )}
       {what==='recheck' && (
         <>
