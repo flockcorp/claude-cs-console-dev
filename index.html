@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203p_bulk_note_all -->
+<!-- (2026-12-03 p) 🎫 일괄 [담당자 바꾸기]·[리체크 날짜 바꾸기] 도 이력 창(CsBulkNoteModal)으로(제니). 창 머리 「N건의 담당자 → 제니」·「N건의 리체크 날짜 → 2026-12-06 / 없음」 · 누가·내용 · 적은 내용은 «기록» 줄 + 그 뒤 «담당자/리체크 : -> X (목록에서 N건 함께 바꿈)». csConfirmBox 확인은 이제 안 씀(창이 곧 확인). SQL 없음. ★ dev 전용. -->
 <!-- v20261203o_bulk_stage_note_modal -->
 <!-- (2026-12-03 o) 🎫 n 판의 이력 칸을 바에서 빼고 «이력 창»(CsBulkNoteModal · 콘솔 안 창 · body portal)으로(제니 «알림창처럼» · «누가는 상세처럼 셋 중 고르기 · 드롭박스 아님»). 바에서 상태 고르고 [N건에 적용] → 창: 「N건의 상태 → X」 + 누가 알약 셋(기본 원룸만들기) + 글 칸(비워도 됨) + [취소]/[N건에 적용] · Esc 취소 · Ctrl+Enter 적용. 이 창이 곧 확인(따로 묻지 않음). 담당자·리체크 일괄은 csConfirmBox 그대로. 이력 남는 모양은 n 판과 같음. SQL 없음. ★ dev 전용. -->
 <!-- v20261203n_bulk_stage_note -->
@@ -35702,7 +35704,7 @@ function CsSupplierDraft({rows, events, photoMap, supMap, busy, onSent, onBack, 
 // 바 안의 칸 대신 콘솔 안 창(csConfirmBox 와 같은 옷 · body 에 portal — 색 변수는 :root 라 안 끊긴다).
 // «누가» 는 상세 화면 이력과 같은 알약 셋(드롭박스 아님 · 기본 원룸만들기) · 글 칸은 상세의 밝은 판(CS_WRITE).
 // 내용은 비워도 된다(그러면 상태 변경 줄만 남는다). Esc·바깥 누름 = 취소 · Ctrl+Enter = 적용.
-function CsBulkNoteModal({count, stageLabel, onOk, onCancel}){
+function CsBulkNoteModal({count, what='상태', stageLabel, onOk, onCancel}){
   const [side,setSide] = useState('원룸만들기');
   const [draft,setDraft] = useState('');
   const taRef = useRef(null);
@@ -35728,9 +35730,9 @@ function CsBulkNoteModal({count, stageLabel, onOk, onCancel}){
         boxShadow:'0 12px 40px rgba(0,0,0,.35)',fontFamily:'inherit'}}>
         <div style={{padding:'20px 22px 8px',overflowY:'auto',minHeight:0}}>
           <div style={{fontSize:14,fontWeight:700,marginBottom:6}}>
-            {count}건의 상태 → <span style={{color:'var(--accent)'}}>{stageLabel}</span></div>
+            {count}건의 {what} → <span style={{color:'var(--accent)'}}>{stageLabel}</span></div>
           <div style={{fontSize:12,color:'var(--sub)',lineHeight:1.6,marginBottom:12}}>
-            아래에 적은 내용은 {count}건 모두의 이력에 남습니다. 비워 두면 상태 변경만 기록됩니다.</div>
+            아래에 적은 내용은 {count}건 모두의 이력에 남습니다. 비워 두면 {what} 변경만 기록됩니다.</div>
           <div style={{background:CS_WRITE.bg,border:'1px solid '+CS_WRITE.bd,borderRadius:10,padding:'10px 12px'}}>
             <div style={{display:'flex',gap:6,alignItems:'center',marginBottom:8}}>
               <span style={{fontSize:11,color:CS_WRITE.sub,marginRight:2}}>누가</span>
@@ -35800,16 +35802,10 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
       line = '리체크 : -> ' + (v || '없음');
     }
     if(!patch) return;
-    // ★ 상태는 «이력 창» 에서 누가·내용을 받고 그 창이 곧 확인이다(제니 12-03 «바 말고 알림창처럼»).
-    if(what==='stage'){ setNoteOpen({patch, line}); return; }
-    const ok = await csConfirmBox({
-      text: count+'건의 '+({assignee:'담당자',recheck:'리체크 날짜'}[what])
-        +' 를 한 번에 바꿉니다.\n\n'+line.replace(' : -> ',' → ')
-        +'\n\n되돌리려면 건마다 다시 고쳐야 합니다. 진행할까요?',
-      ok: count+'건에 적용',
-    });
-    if(!ok) return;
-    onApply(patch, [line]);
+    // ★ 상태·담당자·리체크 모두 «이력 창» 에서 누가·내용을 받고 그 창이 곧 확인이다
+    //   (제니 12-03 «바 말고 알림창처럼» → 같은 날 «담당자·리체크도»).
+    const label = {assignee:'담당자', stage:'상태', recheck:'리체크 날짜'}[what];
+    setNoteOpen({patch, line, label, to: line.replace(/^.*? : -> /,'')});
   };
 
   return (
@@ -35834,7 +35830,7 @@ function CsBulkPanel({what, count, busy, optAssignee, currentUserEmail, isMaster
         </select>
       )}
       {noteOpen && (
-        <CsBulkNoteModal count={count} stageLabel={noteOpen.line.replace('상태 : -> ','')}
+        <CsBulkNoteModal count={count} what={noteOpen.label} stageLabel={noteOpen.to}
           onCancel={()=>setNoteOpen(null)}
           onOk={(nt, sd)=>{ const n = noteOpen; setNoteOpen(null);
             onApply(n.patch, [n.line], nt ? {note:nt, side:sd} : null); }}/>
