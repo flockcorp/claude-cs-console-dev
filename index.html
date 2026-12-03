@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203j_settle_retry_check_col -->
+<!-- (2026-12-03 j) 💰 정산 양식 ①받을 때마다 «확인할 것» 수가 달랐다(제니: 4 → 7) — 옛 티켓은 카페24에 한 건씩 묻는데 카페24가 «너무 자주» 로 거절(HTTP 429)한 건을 말없이 넘겨 품목코드가 빈칸이 됐다. 이제 2건씩 · 사이 0.3초 · 오류면 쉬었다 최대 4번 다시 · 그래도 못 읽으면 «카페24 조회 실패» 로 알림. 수수료표에 맞는 줄이 없고 상품금액이 있는 건도 «확인할 것» 에(예전엔 말없이 빈칸). ②확인이 필요한 행은 M열(수수료)에 «확인 필요»(제니). ③파일 이름 «MMDD정산.csv»(한국 날짜 · 제니). SQL 없음. ★ dev 전용. -->
 <!-- v20261203i_new_version_bar -->
 <!-- (2026-12-03 i) 🔄 새 버전 알림 띠(제니 «진행해줘»). 열린 창이 1분 뒤 · 5분마다 · 창으로 돌아올 때(1분에 한 번까지) 같은 주소 index.html 둘째 줄 버전을 읽어 내 버전과 다르면 화면 위 가운데 띠 «🔄 콘솔 새 버전이 올라왔습니다. 저장할 것을 저장한 뒤 새로고침해 주세요. [새로고침] ✕». [새로고침] = 작성 중이면 csConfirmLeaveAll 로 먼저 묻고(브라우저 기본 창은 안 겹치게 __csReloading) 다시 읽기. ✕ = 이번 버전은 그만(더 새 버전이 오면 또). 왜: 13:06 에 올린 공급사 코드 수정이 그 전에 연 창에선 안 돌아 15:23 #2200 이 «자체공급». 못 읽으면 조용히. SQL 없음. ★ dev 전용. -->
 <!-- v20261203h_toast_link_search_narrow -->
@@ -24300,19 +24302,19 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
                 let res = null;
                 try { res = await csSettleBuild(src, setSettleBusy); } finally { setSettleBusy(''); }
                 if(!res) return;
-                const feeN  = res.rows.filter(r=>r[12]!=='').length;
+                const feeN  = res.rows.filter(r=>r[12]!=='' && r[12]!=='확인 필요').length;
                 const codeN = res.rows.filter(r=>r[21]!=='').length;
                 if(res.issues.length){
                   // ★ 건마다 «무엇이 빈칸으로 나가는지» 를 적는다(제니 12-03 — 단가 나눗셈 건이 더해짐).
                   const msg = '⚠ 확인이 필요한 건이 '+res.issues.length+'건 있습니다.\n\n'+
                     res.issues.slice(0,12).map(x=>'#'+x.id+' · '+x.why).join('\n')+
                     (res.issues.length>12 ? '\n… 외 '+(res.issues.length-12)+'건' : '')+
-                    '\n\n[확인] 을 누르면 이대로 내려받습니다. 파일에서 빈칸을 채우거나, 취소하고 티켓을 고친 뒤 다시 받아 주세요.';
+                    '\n\n[확인] 을 누르면 이대로 내려받습니다. 이 행들은 파일 M열(수수료)에 «확인 필요» 로 적힙니다.';
                   if(!window.confirm(msg)) return;
                 }
-                const d = new Date(), pad = x=>String(x).padStart(2,'0');
-                const stamp = d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
-                csCsvDownload('정산양식_'+stamp+'.csv', [CS_SETTLE_HEAD].concat(res.rows));
+                // 파일 이름 = «MMDD정산»(제니 12-03 · 한국 날짜)
+                const kd = kstDay(new Date().toISOString());
+                csCsvDownload(kd.slice(5,7)+kd.slice(8,10)+'정산.csv', [CS_SETTLE_HEAD].concat(res.rows));
                 const chkN = new Set(res.issues.map(x=>x.id)).size;
                 toast(src.length+'건 · 수수료 '+feeN+'건 · 자체품목코드 '+codeN+'건을 넣어 내려받았습니다.'+
                   (chkN ? ' (확인할 티켓 '+chkN+'건)' : ''), chkN ? 'warn' : 'success');
@@ -27343,17 +27345,33 @@ async function csSettleBuild(tickets, onStep){
   const need = tickets.filter(t=>t.order_item_code && (!t.variant_code || !t.order_date ||
     blank(t.receiver_name) || blank(t.receiver_phone) || blank(t.option_name) || blank(t.orderer_name)));
   const got = {};
-  for(let i=0;i<need.length;i+=3){
-    onStep && onStep('카페24에서 품목코드·주문일 읽는 중… '+Math.min(i+3,need.length)+' / '+need.length);
-    await Promise.all(need.slice(i,i+3).map(async t=>{
+  // ★ 카페24가 «너무 자주 묻는다»(HTTP 429)로 거절한 건을 예전엔 말없이 넘겼다 → 받을 때마다 빈칸 수가 달랐다
+  //   (제니 12-03: «아까 4개 → 다시 받으니 7개»). 이제 쉬었다가 다시 묻고(최대 4번), 그래도 못 읽으면 «카페24 조회 실패» 로 알린다.
+  const failed = {};
+  const sleep = (ms)=> new Promise(r=>setTimeout(r,ms));
+  const fetchOne = async (t)=>{
+    for(let k=0;k<4;k++){
+      if(k) await sleep(1200*k);
       try{
         const {data} = await sb.functions.invoke('refund-fetch-order',{body:{order_id:t.order_item_code}});
-        if(data && data.found) got[t.id] = {variant_code: data.variant_code || (data.cafe24||{}).variant_code || '',
-                                            order_date: data.order_date || (data.cafe24||{}).order_date || '',
-                                            receiver_name: data.receiver_name || '', receiver_phone: data.receiver_phone || '',
-                                            option_name: data.option_value || '', orderer_name: data.customer_name || ''};
-      }catch(_e){}
-    }));
+        if(data && data.found){
+          got[t.id] = {variant_code: data.variant_code || (data.cafe24||{}).variant_code || '',
+                       order_date: data.order_date || (data.cafe24||{}).order_date || '',
+                       receiver_name: data.receiver_name || '', receiver_phone: data.receiver_phone || '',
+                       option_name: data.option_value || '', orderer_name: data.customer_name || ''};
+          delete failed[t.id]; return;
+        }
+        // «주문 없음» 같은 확정 답은 다시 묻지 않는다 · 카페24 오류(HTTP …)·예외만 다시
+        const why = (data && data.reason) || '';
+        failed[t.id] = why || '카페24 조회 실패';
+        if(!/HTTP|예외|토큰|token/i.test(why)) return;
+      }catch(e){ failed[t.id] = '카페24 조회 실패'; }
+    }
+  };
+  for(let i=0;i<need.length;i+=2){
+    onStep && onStep('카페24에서 품목코드·주문일 읽는 중… '+Math.min(i+2,need.length)+' / '+need.length);
+    await Promise.all(need.slice(i,i+2).map(fetchOne));
+    if(i+2<need.length) await sleep(300);
   }
   const vcOf = (t)=> t.variant_code || (got[t.id]||{}).variant_code || '';
   const odOf = (t)=> t.order_date   || (got[t.id]||{}).order_date   || '';
@@ -27375,13 +27393,17 @@ async function csSettleBuild(tickets, onStep){
     const qty = parseInt(t.cs_qty,10) || 1;
     let fee = '', code = '';
     if(!vc || !od){
-      issues.push({id:t.id, why:(!vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다')+' — 수수료·자체품목코드 빈칸'});
+      issues.push({id:t.id, why:(failed[t.id] ? '카페24 조회 실패'+((String(failed[t.id]).match(/HTTP \d+/)||[])[0] ? '('+String(failed[t.id]).match(/HTTP \d+/)[0]+')' : '') +' · 잠시 뒤 다시 받아 주세요' : !vc ? '품목코드를 못 읽었습니다' : '주문일을 못 읽었습니다')+' — 수수료·자체품목코드 빈칸'});
     } else {
       const hit = rules.filter(r=>r.variant_code===vc && r.start_date<=od && od<=r.end_date);
       const uniq = Array.from(new Set(hit.map(r=>csSettleKind(r.kind)+'|'+r.fee_type+'|'+Number(r.fee_amount))));
       if(uniq.length>1){
         issues.push({id:t.id, why:'수수료표에 기간이 겹치는 줄이 '+uniq.length+'개 — 수수료·자체품목코드를 비웠습니다'});
-      } else if(uniq.length===1){
+      } else if(uniq.length===0 && amt!==0){
+        // 맞는 줄이 없는데 상품금액이 있다 → 예전엔 말없이 빈칸이었다(12-03 · 확인 필요로 올림)
+        issues.push({id:t.id, why:'수수료표에 이 품목코드('+vc+')·주문일('+od+')에 맞는 줄이 없습니다 — 수수료·자체품목코드 빈칸'});
+      }
+      if(uniq.length===1){
         const r = hit[0];
         code = CS_SETTLE_CODE[csSettleKind(r.kind)] || '';
         if(amt!==0){
@@ -27407,6 +27429,8 @@ async function csSettleBuild(tickets, onStep){
       if(amt % qty === 0) unit = (amt / qty) || 0;   // || 0 = −0 막기
       else { unit = ''; issues.push({id:t.id, why:'정산 상품금액 '+amt.toLocaleString()+'원이 수량 '+qty+'개로 나누어떨어지지 않습니다 — I열(옵션+판매가) 빈칸'}); }
     }
+    // ★ 확인이 필요한 행은 M열(수수료)에 «확인 필요»(제니 12-03) — 파일에서 바로 걸러 볼 수 있게.
+    if(issues.some(x=>x.id===t.id)) fee = '확인 필요';
     return [stamp, '', '', t.order_item_code||'', '', t.product_name||'', opt, qty, unit, amt, '', '', fee,
       noParen(oName), noParen(rName), rPhone, '', typedir,
       t.settle_shipping_fee==null ? 0 : Number(t.settle_shipping_fee), '', '', code, t.supplier_name||'', '', '', ''];
