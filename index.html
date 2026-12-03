@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203d_new_ticket_recheck_on_save -->
+<!-- (2026-12-03 d) 🎫 티켓 등록 [등록] 순간 «같은 품목 티켓» 을 한 번 더 조회(제니 «저장 직전 재조회»). 전에는 품목을 고를 때 한 번만 읽은 dups 로 확인해, 그 뒤 다른 창·다른 분이 같은 품목으로 먼저 저장한 티켓을 몰랐다(운영 #2151·#2152 1분 차이 중복). 이제 새로 생긴 티켓이 있으면 확인 창 맨 위에 «🔴 이 화면을 연 뒤에 … N건 생겼습니다» + 줄 끝 «← 방금 생김» · 이음(prev_ticket_id)도 그 새 티켓으로(사람이 본 적 없는 티켓) · 빨간 띠도 새 목록으로 다시 그림. 조회 실패면 예전처럼(등록 안 막음). SQL 없음. ★ dev 전용. -->
 <!-- v20261203c_ticket_supplier_by_code -->
 <!-- (2026-12-03 c) 🎫 티켓 등록 품목 공급사를 카페24 «공급사 코드» 로 정한다(제니): 카페24 주문 품목의 공급사 이름이 코드와 어긋나 «추가_프리미엄 방수 매트커버» 가 «자체공급» 으로 떠 올인홈 품목과 묶이지 않았다(코드 S0000DJE = 올인홈). suppliers.cafe24_supplier_code 로 이름을 찾고, 못 찾으면 카페24 이름 그대로. SQL 없음. -->
 <!-- v20261203b_new_ticket_item_dups -->
@@ -30782,12 +30784,48 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
     if(missing.length) return;
     // ★ 고른 품목으로 만든 티켓이 있으면 한 번 더 묻는다(제니 12-02 · 12-03 «주문번호» → «품목별 주문번호» 기준).
     //   dups = loadSide 가 고른 품목(order_item_code)으로 찾은 것.
-    const ordDups = dups;
+    // ★★ 12-03 «저장 직전 다시 조회»(제니) — dups 는 «품목을 고른 순간» 의 것이라, 그 뒤 다른 창·다른 사람이
+    //   같은 품목으로 먼저 저장한 티켓을 모른다(운영 #2151·#2152 가 1분 차이로 둘 생겼다).
+    //   → [등록] 순간 한 번 더 묻고, 그 사이 새로 생긴 티켓은 확인 창 맨 위에 «방금 생긴» 으로 적는다.
+    //   → 이음(prev_ticket_id)도 그 새 티켓으로 — 사람이 본 적 없는 티켓이라 «사람이 고른 것» 을 덮는 일이 아니다.
+    //   조회가 실패하면 예전처럼 dups 로 간다(등록을 막지 않는다).
+    let ordDups = dups;
+    let prevMap = prevByCode;
+    let fresh = [];
+    if(!noOrder && chosen.length){
+      try{
+        const {data:dz, error:ez} = await sb.from('cs_tickets')
+          .select('id,stage,cs_type,direction,created_at,order_item_code')
+          .in('order_item_code', chosen.map(i=>i.code)).order('id',{ascending:false});
+        if(!ez && dz){
+          const seen = new Set((dups||[]).map(d=>d.id));
+          fresh = dz.filter(d=>!seen.has(d.id));
+          ordDups = dz;
+          if(fresh.length){
+            prevMap = {...prevByCode};
+            const done = {};
+            fresh.forEach(d=>{   // id 내림차순 → 품목마다 처음 만나는 것이 가장 최근
+              if(!d.order_item_code || done[d.order_item_code]) return;
+              done[d.order_item_code] = 1; prevMap[d.order_item_code] = d.id;
+            });
+            setDups(dz); setPrevByCode(prevMap);
+          }
+        }
+      }catch(_e){}
+    }
     if(!noOrder && ordDups && ordDups.length){
-      const lines = ordDups.slice(0,5).map(d=>'  #'+d.id+' · …'+String(d.order_item_code||'').slice(-3)+
-        ' · '+[d.cs_type,d.direction].filter(Boolean).join(' ')+' · '+((CS_STAGE_LABEL[d.stage]||{}).label||d.stage||'')+' · '+csDate(d.created_at));
-      const chain = chosen.map(i=>prevByCode[i.code] ? '…'+i.code.slice(-3)+' → #'+prevByCode[i.code]+' 에 이어서' : null).filter(Boolean);
-      if(!window.confirm('⚠ 고른 품목으로 이미 만든 티켓이 '+ordDups.length+'건 있습니다.\n\n'+lines.join('\n')+
+      const freshIds = new Set(fresh.map(d=>d.id));
+      const lineOf = d=>'  #'+d.id+' · …'+String(d.order_item_code||'').slice(-3)+
+        ' · '+[d.cs_type,d.direction].filter(Boolean).join(' ')+' · '+((CS_STAGE_LABEL[d.stage]||{}).label||d.stage||'')+' · '+csDate(d.created_at);
+      const lines = fresh.slice(0,5).map(d=>lineOf(d)+'  ← 방금 생김')
+        .concat(ordDups.filter(d=>!freshIds.has(d.id)).slice(0, Math.max(0, 5-Math.min(fresh.length,5))).map(lineOf));
+      const shown = Math.min(fresh.length,5) + Math.min(ordDups.length-fresh.length, Math.max(0, 5-Math.min(fresh.length,5)));
+      const chain = chosen.map(i=>prevMap[i.code] ? '…'+i.code.slice(-3)+' → #'+prevMap[i.code]+' 에 이어서' : null).filter(Boolean);
+      if(!window.confirm((fresh.length
+          ? '🔴 이 화면을 연 뒤에 같은 품목으로 새 티켓이 '+fresh.length+'건 생겼습니다(다른 창이나 다른 분이 등록).\n중복 등록이 아닌지 꼭 확인해 주세요.\n\n'
+          : '')+
+        '⚠ 고른 품목으로 이미 만든 티켓이 '+ordDups.length+'건 있습니다.\n\n'+lines.join('\n')+
+        (ordDups.length>shown ? '\n  … 외 '+(ordDups.length-shown)+'건' : '')+
         (ordDups.length>5 ? '\n  … 외 '+(ordDups.length-5)+'건' : '')+
         (chain.length ? '\n\n이번 티켓은 '+chain.join(', ')+' 만들어집니다.' : '')+
         '\n\n그래도 새 티켓을 이어서 등록할까요?\n(이력만 더할 일이면 [취소] 후 위 띠에서 그 티켓을 여세요)')) return;
@@ -30866,7 +30904,7 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
         stage: st, recheck_at: recheck, group_key: gkey,
         // ★★ 앞 티켓은 **품목마다** 다르다(2026-09-16) — -01 의 1차와 -02 의 1차가
         //   서로 다른 티켓일 수 있다. 하나로 들고 있으면 그중 하나가 틀린 이음이 된다.
-        prev_ticket_id: prevByCode[it.code] || null,
+        prev_ticket_id: prevMap[it.code] || null,
         // ★★ 담당자는 고른 사람이고, «만든 사람»(created_by)은 언제나 로그인 계정이다.
         //   둘을 같은 값으로 두면 «누가 배정했나» 가 사라진다 — 배정은 관리자가 하고
         //   일은 다른 사람이 하는 것이 이 기능의 뜻이다.
@@ -30903,7 +30941,7 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
     //     「접수」 한 줄만 남긴다(사건이 시작된 시각이 이력에 있어야 한다).
     // ★★ 이어받았으면 **이력에도 남긴다** — 칸에만 있으면 «왜 이어졌는지» 가 이력을
     //   세로로 읽을 때 안 보인다. 사람이 적은 줄보다 «앞» 에 오게 맨 앞에 넣는다.
-    const prevIds = Array.from(new Set(sortedChosen.map(i=>prevByCode[i.code]).filter(Boolean)));
+    const prevIds = Array.from(new Set(sortedChosen.map(i=>prevMap[i.code]).filter(Boolean)));
     const linkEv = prevIds.length
       ? [{side:'시스템', text:'티켓 '+prevIds.map(x=>'#'+x).join(' · ')+' 에서 이어진 건입니다.'}] : [];
     const evs = linkEv.concat(notes.length ? notes : [{side:'고객', text:'접수'}]).map(n=>({
