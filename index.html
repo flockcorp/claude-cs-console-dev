@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261203m_chip_clears_search -->
+<!-- (2026-12-03 m) 🎫 티켓 목록 — 검색 중에 칩을 누르면 검색어를 비우고 그 칩 목록을 보여 준다(제니). 전엔 검색이 칩을 무시해서, 칩을 눌러도 검색 결과가 그대로 남아 «그 칩에 해당 없는 티켓» 이 떠 있었다. SQL 없음. ★ dev 전용. -->
 <!-- v20261203l_cs_qty_confirm -->
 <!-- (2026-12-03 l) 🎫 티켓 등록 — 주문 수량 2개 이상인 품목에서 CS 접수 수량이 주문 수량과 다르면 [등록] 때 콘솔 안 확인 창(csConfirmBox) «🔴 CS 접수 수량이 주문 수량과 다릅니다. CS 접수 수량이 맞는지 확인해주세요.» + 품목별 주문 수량·CS 접수 수량 · [이대로 등록]/[취소](제니 «수량 고치는 걸 자주 놓친다»). 중복 확인 창 다음에 뜬다. 등록(처음 저장)에서만 · 상세 저장은 안 물음. SQL 없음. ★ dev 전용. -->
 <!-- v20261203k_settle_nofee_blank -->
@@ -24119,7 +24121,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
           background: (dragOver && dragOver.row===ri) ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : undefined,
         ...(ri===1 ? {paddingTop:6,borderTop:'1px dashed '+CS_LINE} : {})}}>
         {rowChips.map(c=>(
-          <div key={c.id} data-chip-id={c.id} onClick={()=>setChip(c.id)}
+          <div key={c.id} data-chip-id={c.id} onClick={()=>{ setChip(c.id); if(q) setQ(''); /* 검색 중 칩을 누르면 검색어를 비우고 그 칩 목록으로(제니 12-03) */ }}
             onMouseEnter={()=>setChipHover(c.id)}
             onMouseLeave={()=>setChipHover(h=>h===c.id?null:h)}
             draggable={c.id!=='all'}
