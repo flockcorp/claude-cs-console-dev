@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208d_new_head_preview -->
+<!-- (2026-12-08 d) 등록 머리 고정 바 — 품목을 고르면 상세와 같은 줄 미리보기 «품목별 주문번호(메인) [카페24 주문서 ↗] / 공급사 / 접수 : 오늘 / 담당자 : 저장될 담당자(기본 = 이 계정)» · 고른 품목이 바뀌면 따라 바뀜(제니). 상세 ② 칩 «이력» → «값 변경 이력»(제니). SQL 없음. -->
 <!-- v20261208c_cafe24_link_in_head -->
 <!-- (2026-12-08 c) [카페24 주문서 ↗] 를 ① «주문» 머리에서 «머리 고정 바» 로 옮김(제니 «늘 화면 위에»). 상세: 주문번호 오른쪽(«… -02 [카페24 주문서 ↗] / 공급사 / 접수 / 담당자») · 등록: 제목 옆에 주문번호 + 단추(번호가 생기면 나타남). 공용 CsCafe24OrderLink. 등록 화면 ② 제목도 «② 내용 — 접수 내용과 소통 이력을 남겨주세요.»(제니). 주문번호 없는 상세의 «주문서 ✕» 표시는 없앰. SQL 없음. -->
 <!-- v20261208b_ticket_detail_tab_names -->
@@ -31499,10 +31501,16 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
           const src = (head && head.code) || (items[0] && items[0].code) || raw;
           const no  = csOrderNo({order_item_code: String(src||'').trim()});
           if(!/^\d{8}-\d+$/.test(no)) return null;
+          // ★ 품목을 고르면 상세 머리와 같은 줄을 «미리» 보인다(제니 2026-12-08):
+          //   품목별 주문번호(메인 품목) / 공급사 / 접수 : 오늘(지금 등록하는 시점) / 담당자 : 저장될 담당자
+          //   (담당자 칸의 기본값이 이 계정 · 바꾸면 저장될 값을 따라간다). 고른 품목이 바뀌면 같이 바뀐다.
           return (
-            <span style={{fontSize:12,color:'var(--sub)',display:'inline-flex',alignItems:'center',gap:6}}>
+            <span style={{fontSize:12,color:'var(--sub)',display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
               <span>{(head && head.code) || no}</span>
               <CsCafe24OrderLink no={no}/>
+              {head && (
+                <span>/ {head.supplier_name||'—'} / 접수 : {csDate(new Date().toISOString())} / 담당자 : {csShortUser(assignee || currentUserEmail)}</span>
+              )}
             </span>
           );
         })()}
@@ -33561,7 +33569,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               (예전엔 값 변경 탭을 «시계» 로만 두었다 — 늘 보는 자리가 아니라서.) */}
           <div style={{display:'flex',gap:5,marginBottom:10}}>
             {[['note','내용','사람이 남긴 기록'],
-              ['edit','이력','변경 이벤트']].map(([id,label,tip])=>{
+              ['edit','값 변경 이력','변경 이벤트']].map(([id,label,tip])=>{
               const on = evTab===id;
               return (
                 <div key={id} onClick={()=>setEvTab(id)} title={tip}
