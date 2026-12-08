@@ -22468,13 +22468,16 @@ function CsMark({text, q}){
 function csCountHits(text, q){
   return csLooseFind(text, q).length;
 }
-function CsNoteBody({text, q}){
+function CsNoteBody({text, q, lead}){
   const base = {fontSize:12,color:'var(--text)',lineHeight:1.7,marginTop:2,
     whiteSpace:'pre-wrap',overflowWrap:'anywhere',minWidth:0};
   const s = String(text||'');
   // ★ q 가 없으면 예전과 글자 그대로 같다 — 강조는 «덧붙는» 것이지 바꾸는 것이 아니다.
   const M = (v)=> q ? <CsMark text={v} q={q}/> : v;
-  if(s.indexOf('\t')<0) return <div style={base}>{M(s)}</div>;
+  // ★ 12-08 제니 — «[환불요청] 환불을 요청했습니다 — …» 처럼 동작 이름을 본문 첫 줄 «앞에» 한 줄로 붙인다.
+  const L = lead ? <><b style={{fontWeight:700}}>[{lead}]</b>{' '}</> : null;
+  if(s.indexOf('\t')<0) return <div style={base}>{L}{M(s)}</div>;
+  if(L) return <div style={base}>{L}<CsNoteBody text={s} q={q}/></div>;
   const blocks = csNoteBlocks(s);
   // ★★ 표 선은 «칸을 나누는» 것이 일이라 눈에 보여야 한다(제니 2026-09-04).
   //   var(--border)(#1e3060)는 이 어두운 바탕에서 거의 안 보여 표가 «줄글 덩어리» 로
@@ -32939,6 +32942,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
   // 같은 주문 · 같은 공급사인데 따로 만든 «독립» 티켓(나중에 묶기 · 2026-12-08 제니) + 그 주문의 티켓 전부(묶기 창 미리보기)
   const [mergeCands,setMergeCands] = useState([]);
   const [orderTix,setOrderTix] = useState([]);
+  const [mergeGrp,setMergeGrp] = useState(null);   // 내가 독립일 때 함께 묶을 «이미 있는 묶음» {main, ids}
   const [edit,setEdit] = useState(null);
   const setE = (k,v)=> setEdit(p=>({...p,[k]:v}));
   // 표의 값 → 화면에서 고칠 값. 금액은 문자열로 다룬다(빈 칸과 0 을 갈라야 한다).
@@ -33009,13 +33013,27 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
       //   후보끼리 같은 품목이면 가장 앞 번호 하나만.
       const codes = new Set(list.filter(r=>gIds.has(r.id)).map(r=>r.order_item_code));
       const cands = [];
+      // ★ 12-08 제니 «한쪽에만 보인다» — 내가 독립이고 같은 주문·공급사에 «이미 있는 묶음» 이 있으면
+      //   그 묶음도 후보로 보인다(전에는 묶음 쪽에만 단추가 떠서 독립 티켓 쪽에서는 안 보였다).
+      //   묶음은 하나까지만(DB 함수가 묶음끼리 합치기를 막는다) · 그 묶음 안에 같은 품목이 있으면 뺀다.
+      let grp = null;
+      if(me && gIds.size===1){
+        const root = list.find(r=>!r.main_ticket_id && hasKids(r.id) && supKey(r)===supKey(me)
+          && !list.some(x=>(x.id===r.id||x.main_ticket_id===r.id) && x.order_item_code===me.order_item_code));
+        if(root){
+          const mem = list.filter(x=>x.id===root.id || x.main_ticket_id===root.id);
+          grp = {main: root.id, ids: mem.map(x=>x.id)};
+          mem.forEach(x=>{ codes.add(x.order_item_code); cands.push(x); });
+        }
+      }
+      setMergeGrp(grp);
       if(me) list.forEach(r=>{
         if(gIds.has(r.id) || r.main_ticket_id || hasKids(r.id) || supKey(r)!==supKey(me)) return;
         if(!r.order_item_code || codes.has(r.order_item_code)) return;
         codes.add(r.order_item_code); cands.push(r);
       });
       setMergeCands(cands);
-    } else { setOrderTix([]); setMergeCands([]); }
+    } else { setOrderTix([]); setMergeCands([]); setMergeGrp(null); }
     const ids = (sib||[]).map(x=>x.id);
     const {data:ev} = await sb.from('cs_ticket_events').select('*')
       .in('ticket_id', ids.length?ids:[ticketId]).order('created_at',{ascending:true});
@@ -33840,8 +33858,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               border:'1px solid var(--accent)',background:'rgba(91,141,239,.10)',
               display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12,lineHeight:1.5}}>
               <span style={{flex:'1 1 160px',minWidth:0}}>
-                🔗 같은 주문 · 같은 공급사의 따로 만든 티켓 <b>{mergeCands.length}건</b>
-                <span style={{color:'var(--sub)'}}> — {mergeCands.map(c=>'#'+c.id).join(' · ')}</span>
+                🔗 같은 주문 · 같은 공급사의 {mergeGrp ? '묶음·' : ''}따로 만든 티켓 <b>{mergeCands.length}건</b>
+                <span style={{color:'var(--sub)'}}> — {mergeCands.map(c=>'#'+c.id+(mergeGrp && c.id===mergeGrp.main ? '(메인)' : '')).join(' · ')}</span>
               </span>
               <button type="button" disabled={busy} data-cs-merge-btn="1"
                 onClick={async ()=>{
@@ -33849,8 +33867,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                   const gIds = group.map(g=>g.id);
                   const pool = orderTix.filter(r=>gIds.indexOf(r.id)>=0 || mergeCands.some(c=>c.id===r.id));
                   const rows = pool.length ? pool : orderTix.filter(r=>r.id===t.id).concat(mergeCands);
-                  const oldMainId = group.length>1 ? (t.main_ticket_id || t.id) : null;
-                  const r = await csMergeBox({rows, fixed: group.length>1 ? gIds : [], oldMainId});
+                  const oldMainId = group.length>1 ? (t.main_ticket_id || t.id) : (mergeGrp ? mergeGrp.main : null);
+                  const r = await csMergeBox({rows, fixed: group.length>1 ? gIds : (mergeGrp ? mergeGrp.ids : []), oldMainId});
                   if(!r) return;
                   const sel = rows.filter(x=>r.ids.indexOf(x.id)>=0);
                   setBusy(true);
@@ -34278,7 +34296,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                       아니고, 모든 줄에 별을 달면 무엇을 고르는 것인지 흐려진다.
                     ★ 아무것도 안 켜면 «가장 이른 고객 이력» 이 들어간다 — 처음 신청한
                       내용이 곧 접수 사유이기 때문이다. 그 규칙을 툴팁에 적어 둔다. */}
-                {!isEdit && e.action && e.action!=='기록' && (
+                {/* ★ 12-08 — 동작 이름은 본문 첫 줄 앞에 한 줄로(아래 CsNoteBody lead). 본문이 없을 때만 따로. */}
+                {!isEdit && e.action && e.action!=='기록' && !e.note && (
                   <div style={{fontSize:12,fontWeight:700,color:'var(--text)',lineHeight:1.7,marginTop:2}}>
                     [{e.action}]</div>
                 )}
@@ -34311,7 +34330,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                       border:'1px dashed rgba(248,113,113,.5)',cursor:'text'}}>{e.note}</div>
                   </div>
                 ) : (
-                  <CsNoteBody text={e.note}/>
+                  <CsNoteBody text={e.note} lead={e.action && e.action!=='기록' ? e.action : null}/>
                 ))}
                 {/* ★ 사진은 «지우기» 모드에서도 그대로 둔다 — 지우기는 «글에서 잘못 적은
                     대목» 을 가리는 일이라 사진과는 상관이 없다. 값 변경 줄에는 사진이
