@@ -30484,7 +30484,9 @@ function csConfirmBox({alert, text, ok='확인', cancel='취소'}){
     };
     const bNo = mk(cancel,false), bOk = mk(ok,true);
     bNo.setAttribute('data-cs-confirm-no','1'); bOk.setAttribute('data-cs-confirm-ok','1');
-    bar.appendChild(bNo); bar.appendChild(bOk);
+    // cancel:null → [확인] 하나뿐인 알림 창(12-08 · 상세 «변경된 내용이 있습니다»)
+    if(cancel!==null) bar.appendChild(bNo);
+    bar.appendChild(bOk);
     box.appendChild(body); box.appendChild(bar); wrap.appendChild(box);
     const done = (v)=>{ document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
     const onKey = (e)=>{
@@ -32658,19 +32660,19 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
       if(!now || now===sigRef.current) return;
       if(now==='gone'){
         sigRef.current = now;
-        await csConfirmBox({alert:'이 티켓은 다른 곳에서 삭제되었습니다.',
-          text:'확인을 누르면 티켓 목록으로 돌아갑니다.', ok:'확인', cancel:'이 화면에 남기'})
-          .then(ok=>{ if(ok && onBack) onBack(); });
+        // ★ 제니 12-08 — 문구 «이 티켓은 삭제되었습니다» · [확인] 하나 → 목록으로
+        await csConfirmBox({text:'이 티켓은 삭제되었습니다.', ok:'확인', cancel:null});
+        if(onBack) onBack();
         return;
       }
       const {t:lt, edit:le} = liveRef.current;
       const dirty = !!(lt && le && JSON.stringify(le)!==JSON.stringify(toEdit(lt)));
-      const ok = await csConfirmBox({
-        alert: dirty ? '⚠ 이 화면에서 고치고 저장하지 않은 값은 사라집니다.\n(② 작성칸에 적던 글은 그대로 남습니다.)' : null,
-        text: '변경된 내용이 있습니다.\n다른 탭이나 다른 사람이 이 티켓의 상태 · 티켓 정보 · 내용을 바꿨습니다.\n확인을 누르면 바뀐 내용으로 다시 불러옵니다.',
-        ok:'확인', cancel:'나중에'});
-      if(ok) await load();
-      else sigRef.current = now;   // «나중에» — 같은 변경으로는 다시 묻지 않는다(또 바뀌면 다시 묻는다)
+      // ★ 제니 12-08 — [나중에] 는 없다. 알리고, 바뀐 화면을 보여 준다(창을 어떻게 닫든 다시 읽는다).
+      await csConfirmBox({
+        alert: dirty ? '⚠ 이 화면에서 고치고 저장하지 않은 값은 바뀐 내용으로 다시 채워집니다.\n(② 작성칸에 적던 글은 그대로 남습니다.)' : null,
+        text: '변경된 내용이 있습니다.\n다른 탭이나 다른 사람이 이 티켓의 상태 · 티켓 정보 · 내용을 바꿔, 바뀐 내용으로 화면을 다시 불러옵니다.',
+        ok:'확인', cancel:null});
+      await load();
     } finally { askingRef.current = false; }
   };
   useEffect(()=>{
