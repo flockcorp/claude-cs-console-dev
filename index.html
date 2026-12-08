@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208m_group_merge_list_fast_settle_regional -->
+<!-- (2026-12-08 m) ① 🔗 독립 티켓 나중에 묶기(제니): 상세 ① 맨 위에 «같은 주문 · 같은 공급사(카페24 공급사 코드) · 품목번호가 다른 따로 만든 티켓 N건 [묶기]» → 창(묶을 것 체크 · 메인 자동 = 본품 → 품목번호 낮은 것 · 바꿀 수 있음 · 바뀌는 값 미리보기) → DB 함수 cs_tickets_group_merge(한 트랜잭션 · 유형·방향·담당자·리체크 메인으로 · 상태는 완료·종결이면 그대로 · ★접수 사유 합침 · 값 변경 이력 + 메인에 시스템 기록). 이미 있는 묶음 + 독립 티켓도 됨 · 묶음끼리는 안 됨. ★ 운영은 SQL 먼저(sql/cs_tickets_group_merge.sql). ② ⚡ 티켓 목록 반영 빠르게(제니): 돌아오면/내 저장 뒤 «바뀐 것만»(updated_at ≥ 사본 최근) 먼저 받아 곧바로 갈아 끼우고 전체 읽기는 뒤에 · 티켓·사진 이력 동시에 받기 · 읽는 중 온 저장을 버리던 것 고침. ③ 💡 정산 제안 배송료: 카페24 «지역별 추가 배송비» 칸(return_regional_surcharge)으로 차감한 반품 배송비도 더한다(운영 #1307 0원 → 6,000원) · 엣지 함수 settle-claim-lookup(dev 배포 끝 · 운영 배포는 «올려» 때). -->
 <!-- v20261208l_contacts_bookmark -->
 <!-- (2026-12-08 l) 📋 공급사 연락망 북마크(제니 «수수료처럼»). supplier-contacts-bookmark.html(백업 저장소 tools/make_contacts_bookmarklet.js 가 만든다 · 읽기만 · 비밀값·외부 주소 없음) — 정산 시스템 «공급사코드» 표를 모든 쪽(DataTables 면 받아 둔 줄 · 아니면 page=N) 읽어 머리글 그대로 탭 표로 복사 · 칸 안 줄바꿈(<br>) 살림 · 머리글 없는 칸(체크박스) 뺌. 연락망 탭 붙여넣기 칸에 «설치 페이지 열기». ★ promote.js 는 index.html 만 → 운영엔 이 파일을 따로 복사. SQL 없음. -->
 <!-- v20261208k_system_gear_center -->
@@ -1824,6 +1826,7 @@ const CS_LIVE_POLL_MS = 20000;
 // RPC 가 쓰는 표(이름으로는 알 수 없는 것만)
 const CS_LIVE_RPC_TABLES = {
   cs_tickets_delete_partial: ['cs_tickets','cs_ticket_events'],
+  cs_tickets_group_merge: ['cs_tickets','cs_ticket_events'],
   settle_closing_set: ['settle_closings'], settle_closing_delete: ['settle_closings'],
   settle_fee_rules_replace: ['settle_fee_rules'],
   console_set_avatar: ['console_users'],
@@ -20997,7 +21000,21 @@ async function csFetchAllRows(make, page=1000){
     if(!data || data.length<page) return {data:out, error:null};
   }
 }
-async function csWithPhotoCount(list){
+// ★ 사진 이력 읽기를 티켓 읽기와 «동시에» 시작할 수 있게 따로 꺼냈다(12-08 · 목록 반영 빠르게).
+function csPhotoEventsFetch(){
+  return (async ()=>{
+    let {data,error} = await csFetchAllRows(()=>sb.from('cs_ticket_events')
+      .select('id,ticket_id,attachments').neq('attachments','[]').order('id'));
+    if(error){
+      console.warn('[사진 첨부 세기] 빈 배열 필터가 안 먹어 전체로 다시 셉니다:', error.message);
+      const r2 = await csFetchAllRows(()=>sb.from('cs_ticket_events').select('id,ticket_id,attachments').order('id'));
+      if(r2.error){ console.warn('[사진 첨부 세기] 실패:', r2.error.message); return null; }
+      data = r2.data;
+    }
+    return data;
+  })();
+}
+async function csWithPhotoCount(list, prefetched){
   // ★★ 2026-09-16 — 이력이 «적은 그 티켓» 에 쌓이면서, 메인 번호 하나로는 다 못 센다.
   //   묶음 열쇠로 모아 센다. 지금 목록에 없는 티켓의 이력도 있을 수 있어
   //   (칩·검색으로 형제가 걸러진 경우) **그 번호들만 따로 물어** 지도를 채운다.
@@ -21020,14 +21037,8 @@ async function csWithPhotoCount(list){
     return list.map(t=>({...t, _photos: cnt[csGroupKey(t)] || 0}));
   };
   // ★ 2026-11-25 — 쪽으로 끝까지 받는다(1,000줄 넘으면 사진 수가 조용히 덜 세어졌다).
-  let {data,error} = await csFetchAllRows(()=>sb.from('cs_ticket_events')
-    .select('id,ticket_id,attachments').neq('attachments','[]').order('id'));
-  if(error){
-    console.warn('[사진 첨부 세기] 빈 배열 필터가 안 먹어 전체로 다시 셉니다:', error.message);
-    const r2 = await csFetchAllRows(()=>sb.from('cs_ticket_events').select('id,ticket_id,attachments').order('id'));
-    if(r2.error){ console.warn('[사진 첨부 세기] 실패:', r2.error.message); return list; }
-    data = r2.data;
-  }
+  const data = await (prefetched || csPhotoEventsFetch());
+  if(!data) return list;
   return put(data);
 }
 
@@ -23562,6 +23573,126 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
   return {done:doneIds.length, total:delIds.length, groups:(res||{}).groups||[]};
 }
 
+// ── 독립 티켓을 묶음으로 묶기(2026-12-08 제니) ─────────────────────────────────
+//   메인 자동 = 등록 때와 같은 규칙(«본품» 옵션 → 없으면 품목번호가 가장 낮은 것) · 창에서 바꿀 수 있다.
+//   값은 메인으로 맞춘다(유형·방향·담당자·리체크 · 상태는 둘 중 하나라도 완료·종결이면 그대로) — DB 함수와 같은 규칙.
+const CS_MERGE_LOCKED = ['refunded','settlement','closed','withdrawn'];
+function csMergeAutoMain(rows){
+  const s = rows.slice().sort((a,b)=>String(a.order_item_code||'').localeCompare(String(b.order_item_code||''))||a.id-b.id);
+  return (s.find(r=>String(r.option_name||'').indexOf('본품')>=0) || s[0] || {}).id;
+}
+// 티켓마다 «값 변경 이력» 글 — {id: '줄\n줄'}(바뀌는 것이 없는 티켓은 빠짐)
+function csMergeNotes(rows, mainId, oldMainId){
+  const m = rows.find(r=>r.id===mainId); if(!m) return {};
+  const stg = s=>(CS_STAGE_LABEL[s]||{}).label || s || '—';
+  const others = rows.filter(r=>r.id!==mainId).map(r=>'#'+r.id);
+  const out = {};
+  rows.forEach(r=>{
+    const L = [];
+    const wasGrouped = oldMainId && (r.id===oldMainId || r.main_ticket_id===oldMainId);
+    if(r.id===mainId){
+      if(!wasGrouped) L.push('묶음 : 단독 -> 메인 (서브 '+others.join(' · ')+')');
+      else if(oldMainId!==mainId) L.push('메인 : #'+oldMainId+' -> #'+mainId+' (이 티켓)');
+      else L.push('묶음 : 서브 '+others.filter(x=>x!=='#'+r.id).join(' · ')+' 더함');
+    } else {
+      if(!wasGrouped) L.push('묶음 : 단독 -> #'+mainId+' 의 서브');
+      else if(oldMainId!==mainId) L.push('메인 : #'+oldMainId+' -> #'+mainId);
+      else return;   // 원래 서브였고 메인도 그대로 — 값도 이미 같다고 보고 적지 않는다(아래 값이 다르면 적음)
+      if((r.cs_type||'')!==(m.cs_type||'')) L.push('유형 : '+(r.cs_type||'—')+' -> '+(m.cs_type||'—'));
+      if((r.direction||'')!==(m.direction||'')) L.push('방향 : '+(r.direction||'미정')+' -> '+(m.direction||'미정'));
+      if((r.stage||'')!==(m.stage||'') && CS_MERGE_LOCKED.indexOf(r.stage)<0 && CS_MERGE_LOCKED.indexOf(m.stage)<0)
+        L.push('상태 : '+stg(r.stage)+' -> '+stg(m.stage));
+      if((r.recheck_at||'')!==(m.recheck_at||'')) L.push('리체크 : '+(r.recheck_at||'—')+' -> '+(m.recheck_at||'—'));
+      if(String(r.assignee||'').toLowerCase()!==String(m.assignee||'').toLowerCase())
+        L.push('담당자 : '+(r.assignee?csShortUser(r.assignee):'—')+' -> '+(m.assignee?csShortUser(m.assignee):'—'));
+    }
+    if(L.length) out[r.id] = L.join('\n')+'\n(묶음으로 묶기)';
+  });
+  return out;
+}
+// 묶기 창 — rows = 그 주문의 묶을 수 있는 티켓(지금 묶음 + 후보) · fixed = 빼면 안 되는 번호(지금 묶음)
+//   돌려주는 값: null(취소) · {main, ids}
+function csMergeBox({rows, fixed, oldMainId}){
+  return new Promise(resolve=>{
+    let picked = rows.map(r=>r.id);
+    let main = csMergeAutoMain(rows);
+    const autoMain = main;
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-cs-merge','1');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+    const box = document.createElement('div');
+    box.style.cssText = 'width:min(680px,94vw);max-height:86vh;display:flex;flex-direction:column;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);font-family:inherit';
+    const body = document.createElement('div');
+    body.style.cssText = 'padding:20px 22px 8px;overflow-y:auto;min-height:0';
+    const a = document.createElement('div');
+    a.style.cssText = 'margin-bottom:12px;padding:11px 13px;border-radius:8px;border:1px solid var(--accent);background:rgba(91,141,239,.12);font-size:13px;font-weight:700;line-height:1.6;white-space:pre-wrap';
+    a.textContent = '🔗 같은 주문 · 같은 공급사 티켓을 묶음(메인 · 서브)으로 묶습니다.\n묶을 티켓을 고르고 메인을 확인해 주세요.';
+    body.appendChild(a);
+    const head = document.createElement('div');
+    head.style.cssText = 'display:grid;grid-template-columns:44px 44px 1fr;gap:6px;font-size:11px;color:var(--sub);padding:0 10px 4px;font-weight:700';
+    head.innerHTML = '<span>묶기</span><span>메인</span><span>티켓</span>';
+    body.appendChild(head);
+    const list = document.createElement('div'); body.appendChild(list);
+    const prevT = document.createElement('div');
+    prevT.style.cssText = 'margin-top:12px;font-size:12px;font-weight:700';
+    prevT.textContent = '바뀌는 값 (메인 값으로 맞춥니다 · 상태는 완료·종결 단계면 그대로)';
+    const prev = document.createElement('div');
+    prev.setAttribute('data-cs-merge-preview','1');
+    prev.style.cssText = 'margin-top:6px;padding:9px 11px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word;color:var(--sub)';
+    body.appendChild(prevT); body.appendChild(prev);
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;padding:12px 22px 18px';
+    const bNo = document.createElement('button'); bNo.type='button'; bNo.textContent='취소';
+    bNo.style.cssText = 'padding:8px 18px;border-radius:7px;font-size:12.5px;font-family:inherit;cursor:pointer;font-weight:600;background:transparent;color:var(--sub);border:1px solid var(--border-strong,var(--border))';
+    const bOk = document.createElement('button'); bOk.type='button'; bOk.textContent='묶기';
+    bOk.setAttribute('data-cs-merge-ok','1');
+    const stg = s=>(CS_STAGE_LABEL[s]||{}).label || s || '—';
+    const paint = ()=>{
+      list.innerHTML = '';
+      rows.forEach(r=>{
+        const on = picked.indexOf(r.id)>=0, isFixed = fixed.indexOf(r.id)>=0;
+        const row = document.createElement('label');
+        row.setAttribute('data-cs-merge-row', String(r.id));
+        row.style.cssText = 'display:grid;grid-template-columns:44px 44px 1fr;gap:6px;align-items:center;padding:8px 10px;margin-bottom:6px;border-radius:8px;border:1px solid '+(r.id===main?'var(--accent)':'var(--border)')+';opacity:'+(on?1:.55);
+        const c1 = document.createElement('input'); c1.type='checkbox'; c1.checked = on; c1.disabled = isFixed;
+        c1.title = isFixed ? '지금 묶음에 든 티켓이라 뺄 수 없습니다' : '';
+        c1.onchange = ()=>{ picked = c1.checked ? picked.concat([r.id]) : picked.filter(x=>x!==r.id);
+          if(picked.indexOf(main)<0){ const p = rows.filter(x=>picked.indexOf(x.id)>=0); main = csMergeAutoMain(p); }
+          paint(); };
+        const c2 = document.createElement('input'); c2.type='radio'; c2.name='cs-merge-main'; c2.checked = r.id===main; c2.disabled = !on;
+        c2.onchange = ()=>{ main = r.id; paint(); };
+        const tx = document.createElement('div'); tx.style.cssText='font-size:12.5px;line-height:1.55;min-width:0';
+        tx.innerHTML = '';
+        const t1 = document.createElement('div'); t1.style.cssText='font-weight:700';
+        t1.textContent = '#'+r.id+' · '+(r.order_item_code||'')+(r.id===main?'  (메인'+(r.id===autoMain?' · 자동':'')+')':'');
+        const t2 = document.createElement('div'); t2.style.cssText='color:var(--sub);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        t2.textContent = [String(r.product_name||'').slice(0,30), stg(r.stage), r.cs_type||'', r.direction||'', r.assignee?csShortUser(r.assignee):''].filter(Boolean).join(' · ');
+        tx.appendChild(t1); tx.appendChild(t2);
+        row.appendChild(c1); row.appendChild(c2); row.appendChild(tx);
+        list.appendChild(row);
+      });
+      const sel = rows.filter(r=>picked.indexOf(r.id)>=0);
+      const notes = csMergeNotes(sel, main, oldMainId);
+      const lines = sel.filter(r=>notes[r.id]).map(r=>'#'+r.id+'\n  '+notes[r.id].replace(/\n\(묶음으로 묶기\)$/,'').split('\n').join('\n  '));
+      prev.textContent = sel.length<2 ? '두 건 이상 골라야 묶을 수 있습니다.' : (lines.join('\n') || '바뀌는 값이 없습니다.');
+      const ok = sel.length>=2;
+      bOk.disabled = !ok;
+      bOk.style.cssText = 'padding:8px 18px;border-radius:7px;font-size:12.5px;font-family:inherit;font-weight:700;border:1px solid var(--accent);'
+        + (ok ? 'background:var(--accent);color:var(--on-accent);cursor:pointer' : 'background:transparent;color:var(--sub);opacity:.45;cursor:not-allowed');
+    };
+    paint();
+    bar.appendChild(bNo); bar.appendChild(bOk);
+    box.appendChild(body); box.appendChild(bar); wrap.appendChild(box);
+    const done = (v)=>{ document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+    const onKey = (e)=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(null); } };
+    bNo.onclick = ()=>done(null);
+    bOk.onclick = ()=>{ if(!bOk.disabled) done({main, ids:picked.slice()}); };
+    wrap.addEventListener('mousedown', e=>{ if(e.target===wrap) done(null); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+  });
+}
+
 // ── 티켓 지우기 확인 창(12-08) ──────────────────────────────────────────────
 //   csConfirmBox 와 같은 옷 · 고를 것이 있으면 라디오 · 「삭제」 를 쳐야 [삭제] 가 켜진다.
 //   돌려주는 값: null(취소) · 'picked' · 'all'(고를 것이 없으면 'all').
@@ -23847,17 +23978,44 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   // ★★ 2026-11-25 — «최근 수정 500건» 상한을 걷었다(제니: 숫자 카드·칩 숫자도 전체 티켓으로).
   //   운영 1,547건(11-25) · 1,000줄씩 쪽으로 받는다(csFetchAllRows). 목록·칩·카드가 같은 rows 를
   //   보므로 셈이 어긋나지 않는다. ⚠ 젠데스크 이관으로 수만 건이 들어오면 여기를 서버 셈으로 옮길 것.
+  // ★★ 12-08 제니 «티켓 제출 후 목록으로 나왔을 때 더 빠르게» — 전에는 돌아오면 «예전 사본» 을 그린 뒤
+  //   티켓 전체(1,000줄씩)와 사진 이력 전체를 «차례로» 다 받고서야 바뀐 값이 보였다.
+  //   ① 먼저 «바뀐 것만»(updated_at 이 사본의 가장 최근 시각 이후) 받아 곧바로 갈아 끼운다 — 한 번의 작은 조회.
+  //   ② 전체 읽기는 그 뒤 조용히(지운 티켓·사진 수 맞추기) · 티켓과 사진 이력을 «동시에» 받는다.
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  const fullSeq = useRef(0);     // 전체 읽기가 끝날 때마다 +1 — 그보다 늦게 도착한 «바뀐 것만» 은 버린다
+  const loadDelta = async(base)=>{
+    const since = base && base.length ? base.reduce((m,r)=> (r.updated_at||'')>m ? r.updated_at : m, '') : '';
+    if(!since) return false;
+    const seq0 = fullSeq.current;
+    const {data,error} = await sb.from('cs_tickets').select('*').gte('updated_at', since)
+      .order('updated_at',{ascending:false}).limit(200);
+    if(error || !data || !data.length || fullSeq.current!==seq0) return false;
+    const old = {}; base.forEach(r=>{ old[r.id]=r; });
+    const fresh = {}; data.forEach(r=>{ fresh[r.id]=1; });
+    const merged = data.map(r=>({...r, _photos: (old[r.id]||{})._photos || 0}))
+      .concat(base.filter(r=>!fresh[r.id]));
+    merged.sort((a,b)=> (a.updated_at<b.updated_at?1:a.updated_at>b.updated_at?-1:b.id-a.id));
+    setRows(merged);
+    csTicketsCacheSet(currentUserEmail, {rows:merged});
+    return true;
+  };
   const load = async()=>{
+    const phP = csPhotoEventsFetch();                    // 사진 이력은 티켓과 동시에
     const {data,error} = await csFetchAllRows(()=>sb.from('cs_tickets').select('*')
       .order('updated_at',{ascending:false}).order('id',{ascending:false}));
     if(sbFail('CS 티켓 조회', error)) { setRows([]); return; }
     const list = data||[];
     stampRef.current = csTicketsStampOf(list.length, list[0] && list[0].updated_at);
-    const withPh = await csWithPhotoCount(list);
+    const withPh = await csWithPhotoCount(list, phP);
+    fullSeq.current++;
     csTicketsCacheSet(currentUserEmail, {rows:withPh});
     setRows(withPh);
   };
-  useEffect(()=>{ load(); },[]);
+  useEffect(()=>{ (async()=>{
+    if(cached && cached.rows) await loadDelta(cached.rows);   // 돌아왔을 때 — 바뀐 것 먼저
+    await reloadQuiet();
+  })(); },[]);
 
   // ── 바뀌면 다시 읽기 (2026-11-26 제니 · 규칙은 sb 만드는 자리 위 설명) ─────────────
   //   «표 도장» = 건수 + 가장 최근 수정 시각. 수정이면 시각이, 삭제면 건수가 바뀐다.
@@ -23865,10 +24023,20 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
   const stampRef = useRef(null);
   const busyRef = useRef(false);
   const myTab = React.useContext(CsTabCtx);
+  // ★ 12-08 — 읽는 중에 또 저장이 오면 «버리지 않고» 끝난 뒤 한 번 더 읽는다
+  //   (전에는 그냥 버려서 20초 묻기까지 옛 값이 남을 수 있었다).
+  const againRef = useRef(false);
   const reloadQuiet = async ()=>{
-    if(busyRef.current) return;
+    if(busyRef.current){ againRef.current = true; return; }
     busyRef.current = true;
-    try{ await load(); } finally { busyRef.current = false; }
+    try{
+      do { againRef.current = false; await load(); } while(againRef.current);
+    } finally { busyRef.current = false; }
+  };
+  // 내 저장 — 바뀐 것만 곧바로, 그다음 전체
+  const reloadMine = async ()=>{
+    if(rowsRef.current) loadDelta(rowsRef.current);
+    reloadQuiet();
   };
   const checkStale = async ()=>{
     if(busyRef.current || document.hidden) return;
@@ -23879,7 +24047,7 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
     if(stampRef.current!==null && s!==stampRef.current) reloadQuiet();
   };
   useEffect(()=>{
-    const onMine = ()=>reloadQuiet();                   // ① 내 저장 — 곧바로
+    const onMine = ()=>reloadMine();                    // ① 내 저장 — 바뀐 것 곧바로 + 전체
     const onShown = (e)=>{ if(!myTab || (e && e.detail)===myTab) checkStale(); };
     const onVis = ()=>{ if(!document.hidden) checkStale(); };
     window.addEventListener('cs-tickets-changed', onMine);
@@ -27868,15 +28036,19 @@ function csSettleSuggestCalc(info, closing, flip, csQty){
   } else if(first && first!==info.order_item_code){
     ship = 0; shipHow = '같은 '+kindKo+'의 배송료는 첫 품목('+first.replace(/^.*-(\d+)$/,'-$1')+') 티켓에만 넣습니다';
   } else {
-    const ded = z(-n(c.return_shipping_fee));       // 차감(음수) → 공급사에 줄 돈 +
+    // ★ 12-08 운영 #1307 — 카페24 에서 반품 배송비를 «지역별 추가 배송비» 칸으로 차감한 건이 있다
+    //   (return_shipping_fee 0 · return_regional_surcharge −6,000). 둘 다 «고객에게서 뺀 배송비» 라 더한다.
+    const dedMain = z(-n(c.return_shipping_fee)), dedReg = z(-n(c.return_regional_surcharge));
+    const ded = z(dedMain + dedReg);                 // 차감(음수) → 공급사에 줄 돈 +
     let back = 0;
     if(settled && c.kind==='return') back = n(c.refund_shipping_fee);
     if(settled && c.kind==='cancellation' && n(c.shipping_fee)<0) back = -n(c.shipping_fee);
     ship = z(ded - back);
     // 줄마다 «금액 + 뜻» (제니 12-02: «돌려준 첫 배송비» 는 헷갈린다 → «이미 정산된 초도 배송비»)
     shipHow = [];
-    shipHow.push(ded ? '+'+ded.toLocaleString()+'  '+kindKo+' 배송비 (카페24에서 차감한 금액)'
-                     : '카페24에서 차감한 '+kindKo+' 배송비 없음');
+    if(dedMain) shipHow.push('+'+dedMain.toLocaleString()+'  '+kindKo+' 배송비 (카페24에서 차감한 금액)');
+    if(dedReg)  shipHow.push('+'+dedReg.toLocaleString()+'  '+kindKo+' 배송비 (카페24 «지역별 추가 배송비» 칸으로 차감한 금액)');
+    if(!ded)    shipHow.push('카페24에서 차감한 '+kindKo+' 배송비 없음');
     if(back) shipHow.push('−'+back.toLocaleString()+'  이미 정산된 초도 배송비 (고객에게 환불됨)');
     if(c.kind==='exchange') shipHow.push('교환 배송비를 따로 받았으면 고쳐 주세요');
   }
@@ -32763,6 +32935,9 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
   //   화면에서만 고쳐 두었다가 [저장] 을 누를 때 한 번에 쓰고 이력도 «한 줄» 만 남긴다.
   // 나를 가리키는 티켓들(2차 이상). 위 load 에서 채운다.
   const [nextTickets,setNextTickets] = useState([]);
+  // 같은 주문 · 같은 공급사인데 따로 만든 «독립» 티켓(나중에 묶기 · 2026-12-08 제니) + 그 주문의 티켓 전부(묶기 창 미리보기)
+  const [mergeCands,setMergeCands] = useState([]);
+  const [orderTix,setOrderTix] = useState([]);
   const [edit,setEdit] = useState(null);
   const setE = (k,v)=> setEdit(p=>({...p,[k]:v}));
   // 표의 값 → 화면에서 고칠 값. 금액은 문자열로 다룬다(빈 칸과 0 을 갈라야 한다).
@@ -32818,6 +32993,28 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
       .select('id,order_item_code,product_name,main_ticket_id,stage')
       .or('id.eq.'+mainId+',main_ticket_id.eq.'+mainId).order('id',{ascending:true});
     setGroup(sib||[]);
+    // 묶기 후보(2026-12-08) — 같은 주문 · 같은 공급사(카페24 공급사 코드, 없으면 이름) · 묶음에 안 든 독립 티켓
+    if(data.order_id){
+      const {data:ot} = await sb.from('cs_tickets')
+        .select('id,order_item_code,product_name,option_name,supplier_name,main_ticket_id,stage,cs_type,direction,assignee,recheck_at,sup:cafe24_snapshot->>supplier_id')
+        .eq('order_id', data.order_id).order('id',{ascending:true});
+      const list = ot||[];
+      const supKey = r=> (r && (r.sup || r.supplier_name)) || '';
+      const me = list.find(r=>r.id===data.id);
+      const gIds = new Set((sib||[]).map(x=>x.id));
+      const hasKids = id=> list.some(r=>r.main_ticket_id===id);
+      setOrderTix(list);
+      // ★ «품목번호가 다른» 것만(제니) — 같은 품목을 다시 접수한 티켓(2차 접수 등)은 묶음 대상이 아니다.
+      //   후보끼리 같은 품목이면 가장 앞 번호 하나만.
+      const codes = new Set(list.filter(r=>gIds.has(r.id)).map(r=>r.order_item_code));
+      const cands = [];
+      if(me) list.forEach(r=>{
+        if(gIds.has(r.id) || r.main_ticket_id || hasKids(r.id) || supKey(r)!==supKey(me)) return;
+        if(!r.order_item_code || codes.has(r.order_item_code)) return;
+        codes.add(r.order_item_code); cands.push(r);
+      });
+      setMergeCands(cands);
+    } else { setOrderTix([]); setMergeCands([]); }
     const ids = (sib||[]).map(x=>x.id);
     const {data:ev} = await sb.from('cs_ticket_events').select('*')
       .in('ticket_id', ids.length?ids:[ticketId]).order('created_at',{ascending:true});
@@ -33636,6 +33833,38 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
             지나가 버리면 머리말 아래 틈이 칸마다 달라 보인다. */}
         <div style={sticky}>
           <div style={ptitle}>① 티켓 정보</div>
+          {/* ★ 나중에 묶기(2026-12-08 제니) — 같은 주문 · 같은 공급사인데 따로 만든 티켓이 있으면 알린다. */}
+          {mergeCands.length>0 && (
+            <div data-cs-merge-note="1" style={{margin:'0 0 12px',padding:'9px 11px',borderRadius:8,
+              border:'1px solid var(--accent)',background:'rgba(91,141,239,.10)',
+              display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12,lineHeight:1.5}}>
+              <span style={{flex:'1 1 160px',minWidth:0}}>
+                🔗 같은 주문 · 같은 공급사의 따로 만든 티켓 <b>{mergeCands.length}건</b>
+                <span style={{color:'var(--sub)'}}> — {mergeCands.map(c=>'#'+c.id).join(' · ')}</span>
+              </span>
+              <button type="button" disabled={busy} data-cs-merge-btn="1"
+                onClick={async ()=>{
+                  if(dirty){ toast('저장하지 않은 값·글이 있습니다. 먼저 저장하거나 비운 뒤 묶어 주세요.','warn'); return; }
+                  const gIds = group.map(g=>g.id);
+                  const pool = orderTix.filter(r=>gIds.indexOf(r.id)>=0 || mergeCands.some(c=>c.id===r.id));
+                  const rows = pool.length ? pool : orderTix.filter(r=>r.id===t.id).concat(mergeCands);
+                  const oldMainId = group.length>1 ? (t.main_ticket_id || t.id) : null;
+                  const r = await csMergeBox({rows, fixed: group.length>1 ? gIds : [], oldMainId});
+                  if(!r) return;
+                  const sel = rows.filter(x=>r.ids.indexOf(x.id)>=0);
+                  setBusy(true);
+                  const {error} = await sb.rpc('cs_tickets_group_merge',
+                    {p_main:r.main, p_ids:r.ids.filter(x=>x!==r.main), p_notes:csMergeNotes(sel, r.main, oldMainId)});
+                  setBusy(false);
+                  if(error){ console.error('[묶기]', error); toast('묶지 못했습니다 — '+(error.message||'알 수 없는 오류'),'warn'); return; }
+                  toast(sel.length+'건을 묶음으로 묶었습니다. 메인 #'+r.main,'ok');
+                  await load();
+                }}
+                style={{padding:'5px 12px',borderRadius:6,fontSize:12,fontWeight:700,fontFamily:'inherit',
+                  cursor:busy?'default':'pointer',background:'var(--accent)',color:'var(--on-accent)',
+                  border:'1px solid var(--accent)',lineHeight:1}}>묶기</button>
+            </div>
+          )}
           {/* ★★ 뎁스를 두 화면에서 같게 둔다(제니 2026-09-02) — «주문(카페24가 준 것)·
               고객·주소». 이름이 없으면 맨 위 값들이 «분류 없는 것» 처럼 떠 있고,
               그러면 아래 묶음들만 이름을 가진 목록이 되어 층이 하나 모자라 보인다. */}
