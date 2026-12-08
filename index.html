@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208h_all_menus_live_reload -->
+<!-- (2026-12-08 h) 모든 메뉴 자동 다시 읽기(제니 «티켓 목록처럼»). useCsLive(표들, 다시읽기, {skip}) — ① 같은 브라우저: 내 저장(fetch 감싸기)이 0.4초 뒤 그 표를 읽는 화면에 알림 + BroadcastChannel('cs-live') 로 다른 탭에도 ② 다른 사람·PC: 20초마다 sb.rpc('console_table_stamps') 로 표별 변경 횟수 비교(DB 가 몇 초 늦게 모음). 안 보이는 탭은 돌아올 때 한 번. 고치는 중·고른 것·보내는 중이면 미룸(skip). 필터·쪽·고른 것은 그대로, 조용히(읽는 중 표시 없이). 대상 = 대시보드·근태·감사 로그·계정·입력 이력·상품·공급사·연락망·환불 관리·환불 리포트·상담원 분석·배송지연·자동 발송 템플릿·이력·알림·정산 마감·수수료표·CS 설정 문구·공급사 접수·CS 통계·메뉴얼·안내 템플릿·사용자 관리. 뺀 것 = 비용 비교(자체 충돌 장치) · 발주 분류(파일 도구) · 티켓 목록·상세(원래 장치). ★ 운영 승격 전 SQL sql/console_table_stamps.sql 먼저(없으면 다른 사람 저장만 안 잡힘 · 화면은 안 깨짐). -->
 <!-- v20261208g_detail_stale_notice_only -->
 <!-- (2026-12-08 g) 상세 «변경된 내용이 있습니다» 창에서 [나중에] 를 뺌 — [확인] 하나 · 창을 어떻게 닫든 바뀐 화면으로 다시 읽는다(제니). 지워진 티켓은 «이 티켓은 삭제되었습니다» [확인] → 목록. csConfirmBox 에 cancel:null(확인 하나) 더함. SQL 없음. -->
 <!-- v20261208f_detail_stale_check -->
@@ -1789,10 +1791,98 @@ function csTicketsChangedSoon(){
       const url = typeof input==='string' ? input : ((input && input.url) || '');
       const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
       if(m!=='GET' && m!=='HEAD' && res.ok && /\/rest\/v1\/cs_ticket(s|_events)(\?|$)/.test(url)) csTicketsChangedSoon();
+      // ★ 12-08 — 모든 메뉴 자동 다시 읽기(csLive): 내가 쓴 표를 이 창의 다른 화면·같은 브라우저의 다른 창에 곧바로 알린다.
+      if(m!=='GET' && m!=='HEAD' && res.ok){
+        const mt = url.match(/\/rest\/v1\/([a-z_0-9]+)(\?|$)/);
+        const mr = url.match(/\/rest\/v1\/rpc\/([a-z_0-9]+)/);
+        if(mr){ const tl = CS_LIVE_RPC_TABLES[mr[1]]; if(tl) csLiveLocal(tl); }
+        else if(mt) csLiveLocal([mt[1]]);
+      }
     }catch(_e){}
     return res;
   };
 })();
+
+// ── 모든 메뉴 자동 다시 읽기 (2026-12-08 제니 «모든 메뉴가 티켓 목록처럼») ───────────────
+//   제보: 티켓에서 환불을 요청했는데 열려 있던 환불 관리 탭에 안 뜬다 — 화면이 처음 열 때 한 번만 읽었다.
+//   ① 내 저장: 위 fetch 감싸기가 «쓴 표» 를 알린다 → 이 창의 화면은 곧바로, 같은 브라우저의 다른 창은
+//      BroadcastChannel 로 곧바로.
+//   ② 남의 저장: 20초마다 · 창/탭으로 돌아올 때 DB 의 «표별 변경 횟수»(console_table_stamps)를 한 번에 묻고,
+//      달라진 표를 읽는 화면만 다시 읽는다. (DB 가 몇 초 늦게 센다 — 잰 값 1~6초)
+//   ★ 화면은 useCsLive(표들, 다시읽기, {skip}) 한 줄로 붙는다. 앞에 보이는 탭이 아니면 미뤄 두었다가
+//     그 탭이 앞으로 올 때 읽는다. skip() 이 참이면(고치는 중 · 창 열림) 미룬다 — 덮어쓰지 않는다.
+//   ★ 티켓 목록·상세는 제 장치가 따로 있다(11-26 · 12-08 f) — 여기 붙이지 않는다.
+const CS_LIVE_POLL_MS = 20000;
+// RPC 가 쓰는 표(이름으로는 알 수 없는 것만)
+const CS_LIVE_RPC_TABLES = {
+  cs_tickets_delete_partial: ['cs_tickets','cs_ticket_events'],
+  settle_closing_set: ['settle_closings'], settle_closing_delete: ['settle_closings'],
+  settle_fee_rules_replace: ['settle_fee_rules'],
+};
+const csLive = { subs: new Set(), stamps: null, timer: null, polling: false, bc: null };
+try{ csLive.bc = new BroadcastChannel('cs-live'); csLive.bc.onmessage = (e)=>{ const tl = e && e.data && e.data.tables; if(Array.isArray(tl)) csLiveFire(tl); }; }catch(_e){}
+let csLivePendingLocal = new Set(), csLiveLocalTimer = null;
+function csLiveLocal(tables){
+  tables.forEach(t=>csLivePendingLocal.add(t));
+  clearTimeout(csLiveLocalTimer);
+  csLiveLocalTimer = setTimeout(()=>{
+    const tl = Array.from(csLivePendingLocal); csLivePendingLocal = new Set();
+    csLiveFire(tl);
+    try{ csLive.bc && csLive.bc.postMessage({tables: tl}); }catch(_e){}
+  }, 400);
+}
+function csLiveFire(tables){
+  const set = new Set(tables);
+  csLive.subs.forEach(s=>{ if(s.tables.some(t=>set.has(t))) s.fire(); });
+}
+async function csLivePoll(){
+  if(csLive.polling || document.hidden || !csLive.subs.size) return;
+  const all = new Set(); csLive.subs.forEach(s=>s.tables.forEach(t=>all.add(t)));
+  csLive.polling = true;
+  try{
+    const {data, error} = await sb.rpc('console_table_stamps', {p_tables: Array.from(all)});
+    if(error || !data) return;                       // 조용히 — 다음 차례에 다시 본다(운영 SQL 전이어도 화면은 안 깨진다)
+    const now = {}; data.forEach(r=>{ now[r.t] = String(r.v); });
+    const prev = csLive.stamps || {};
+    const changed = Object.keys(now).filter(t=> prev[t]!==undefined && prev[t]!==now[t]);
+    csLive.stamps = Object.assign({}, prev, now);
+    if(changed.length) csLiveFire(changed);
+    csLive.subs.forEach(s=>s.flush());               // 미뤄 둔 것(숨은 탭·고치는 중)을 다시 시도
+  } catch(_e){} finally { csLive.polling = false; }
+}
+let csLivePollSoonTimer = null;
+function csLivePollSoon(){ clearTimeout(csLivePollSoonTimer); csLivePollSoonTimer = setTimeout(csLivePoll, 150); }
+setInterval(csLivePoll, CS_LIVE_POLL_MS);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) csLivePollSoon(); });
+window.addEventListener('focus', ()=>csLivePollSoon());
+// 화면에 붙이는 한 줄. reload 는 «지금 화면의 조건(쪽·필터·검색어)» 으로 다시 읽는 함수.
+function useCsLive(tables, reload, opts){
+  const myTab = React.useContext(CsTabCtx);
+  const reloadRef = React.useRef(reload); reloadRef.current = reload;
+  const optsRef = React.useRef(opts); optsRef.current = opts;
+  const key = tables.join(',');
+  React.useEffect(()=>{
+    let pending = false, busy = false, alive = true;
+    const visible = ()=> !document.hidden && (!myTab || myTab==='__pre' || csCurTab===null || csCurTab===myTab);
+    const run = async ()=>{
+      if(!alive) return;
+      const o = optsRef.current || {};
+      if(busy || !visible() || (o.skip && o.skip())){ pending = true; return; }
+      pending = false; busy = true;
+      try{ await reloadRef.current(); }catch(e){ console.warn('[자동 다시 읽기] 실패:', e); }
+      finally{ busy = false; }
+    };
+    const sub = { tables: key.split(','), fire: run, flush: ()=>{ if(pending) run(); } };
+    csLive.subs.add(sub);
+    if(!csLive.stamps) csLivePollSoon();             // 첫 도장 받아 두기
+    else { // 새로 붙은 표가 있으면 도장만 받아 둔다
+      if(sub.tables.some(t=>csLive.stamps[t]===undefined)) csLivePollSoon();
+    }
+    const onShown = (e)=>{ if(!myTab || (e && e.detail)===myTab){ sub.flush(); csLivePollSoon(); } };
+    window.addEventListener('cs-tab-shown', onShown);
+    return ()=>{ alive = false; csLive.subs.delete(sub); window.removeEventListener('cs-tab-shown', onShown); };
+  }, [key]);
+}
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // ── 테스트(dev) 환경 발송 차단 ─────────────────────────────────────────
@@ -2284,8 +2374,12 @@ function DashboardPage() {
 
   const pad=n=>String(n).padStart(2,'0');
 
-  const loadPeriod=async(f,t)=>{
-    setLoading(true);
+  const lastPeriodRef=useRef([from,to]);
+  // 자동 다시 읽기 — 마지막으로 «조회한» 기간 그대로(바꾸다 만 기간 칸은 안 씀)
+  useCsLive(['daily_ops','agent_daily_ops','agents'], ()=>loadPeriod(...lastPeriodRef.current, true));
+  const loadPeriod=async(f,t,quiet)=>{
+    lastPeriodRef.current=[f,t];
+    if(!quiet) setLoading(true);
     let q1=sb.from('daily_ops').select('*').order('date',{ascending:true});
     let q2=sb.from('agent_daily_ops').select('*').order('date',{ascending:true});
     // agents 테이블에서 현재 존재하는 인원 목록도 함께 조회
@@ -2654,6 +2748,9 @@ function AttendancePage() {
     setEdits({});
   };
   useEffect(()=>{ load(); loadHolidays(); },[year,month]);
+  // 자동 다시 읽기 — 고치던 칸(edits)이 있으면 미룬다(load 가 그것을 비운다)
+  useCsLive(['agents','attendance','holidays'], async()=>{ await load(); await loadHolidays(); },
+    {skip:()=>Object.keys(edits).length>0 || saving});
 
   const holidaySet = new Set(holidays.map(h=>h.date));
   const isHoliday = d => holidaySet.has(dateStr(d));
@@ -3060,6 +3157,7 @@ function AuditLogPage() {
     setRows(data||[]);
   };
   useEffect(()=>{ load(); },[days,who]);
+  useCsLive(['console_audit_log'], ()=>load());
 
   // 필터용 계정 목록은 지금 받은 로그에서 뽑는다(별도 조회를 늘리지 않는다).
   const people = Array.from(new Set(rows.map(r=>r.user_label).filter(Boolean))).sort();
@@ -3172,8 +3270,9 @@ function AgentListTab() {
     return Math.max(0,Math.floor((e-s)/(1000*60*60*24))+1);
   };
 
-  const load=async()=>{ setLoading(true); const{data}=await sb.from('agents').select('*').order('sort_order').order('created_at'); setAgents(data||[]); setLoading(false); };
+  const load=async(quiet)=>{ if(!quiet) setLoading(true); const{data}=await sb.from('agents').select('*').order('sort_order').order('created_at'); setAgents(data||[]); setLoading(false); };
   useEffect(()=>{load();},[]);
+  useCsLive(['agents'], ()=>load(true));
   const rowDrag = useAgentRowDrag(agents, setAgents);
 
   const add=async()=>{
@@ -3831,18 +3930,25 @@ function EntryHistorySection({ onEdit, can }) {
     const rm={}; (r3.data||[]).forEach(a=>{rm[a.name]=a.role;});
     // 근태 맵: '날짜|상담원명' → status (연차 판정용)
     const am={}; (r4.data||[]).forEach(a=>{am[a.date+'|'+a.agent_name]=a.status;});
-    setOpsMap(map); setAgents(ag); setAllDates(dates); setFiltered(dates);
+    // 자동 다시 읽기 때는 «적용해 둔» 기간 필터를 다시 건다(appliedRef)
+    const [af, at] = appliedRef.current;
+    setOpsMap(map); setAgents(ag); setAllDates(dates);
+    setFiltered(dates.filter(date=>(!af || date>=af) && (!at || date<=at)));
     setRoleMap(rm); setAttMap(am); setLoading(false);
   };
+  const appliedRef=useRef(['','']);
   useEffect(()=>{load();},[]);
+  useCsLive(['daily_ops','agent_daily_ops','agents','attendance'], ()=>load());
 
   const applyFilter=()=>{
     let d=[...allDates];
     if(filterFrom) d=d.filter(date=>date>=filterFrom);
     if(filterTo)   d=d.filter(date=>date<=filterTo);
+    appliedRef.current=[filterFrom, filterTo];
     setFiltered(d); setCheckedDates(new Set());
   };
   const resetFilter=()=>{
+    appliedRef.current=['',''];
     setFilterFrom(''); setFilterTo(''); setFiltered(allDates); setCheckedDates(new Set());
   };
 
@@ -4741,8 +4847,8 @@ function ProductsPage({isCrew=false,isMaster=false,isManager=false,currentUserEm
     if(f==='missing')  return query.not('cafe24_missing_since','is',null);
     return query;
   };
-  const load=async(pg=1,q='',field='all',cf='all')=>{
-    setLoading(true);
+  const load=async(pg=1,q='',field='all',cf='all',quiet=false)=>{
+    if(!quiet) setLoading(true);
     if(q){
       // 검색: 서버 측 like — products_search 뷰의 정규화 컬럼(공백·대소문자 제거) 대상.
       // 예전에는 products 전량(8,527행 약 4.7MB)을 1000행씩 9회 받아 브라우저에서 걸렀다.
@@ -4891,6 +4997,8 @@ function ProductsPage({isCrew=false,isMaster=false,isManager=false,currentUserEm
     return ()=>clearTimeout(t);
   },[search,searchField]);
   useEffect(()=>{load(page,search,searchField,cafeFilter);},[page]);
+  // 자동 다시 읽기 — 지금 쪽·검색어·필터 그대로 · 조용히(로딩 표시 없이)
+  useCsLive(['products','suppliers','ops_sync_status'], ()=>load(page,search,searchField,cafeFilter,true));
   // 화면(목록 ↔ 수정)을 옮겨 갔다 오면 «CS 보기» 를 접는다(2026-08-26 제니 지시).
   // 여러 줄을 펼쳐 둔 채 수정 창에 다녀오면 그대로 펼쳐져 있어, 돌아온 목록이
   // 떠날 때와 다른 모양으로 보였다. 목록은 «접힌 상태» 로 시작하는 것이 기본이다.
@@ -7260,6 +7368,7 @@ function SupplierContactsTab({isMaster, supplierNames, currentUserEmail, compact
     setRows(data||[]);
   };
   useEffect(()=>{ load(); },[]);
+  useCsLive(['supplier_contacts','suppliers'], ()=>load(), {skip:()=>busy});
 
   // 붙여넣은 글을 읽어 «무엇이 들어오는가» 를 먼저 보여 준다.
   const makePreview = ()=>{
@@ -7531,8 +7640,8 @@ function SuppliersPage({isCrew=false,isMaster=false,isManager=false,currentUserE
   const memoConds=['메모 확인','수량별 차등','금액별 차등','무게별 차등'];
 
   // 데이터 로드: suppliers 전체 + products별 공급사명 카운트
-  const loadAll=async()=>{
-    setLoading(true);
+  const loadAll=async(quiet)=>{
+    if(quiet!==true) setLoading(true);
     // 1. suppliers 테이블
     const{data:supRows,error:supErr}=await sb.from('suppliers').select('name,channel,default_shipping_fee,default_shipping_cond,default_shipping_threshold,shipping_memo,default_shipping_method,default_payment_type,cafe24_supplier_code,cafe24_use_supplier,cafe24_status,updated_at');
     if(sbFail('공급사 목록 조회',supErr)){ setLoading(false); return; }
@@ -7583,6 +7692,8 @@ function SuppliersPage({isCrew=false,isMaster=false,isManager=false,currentUserE
     setLoading(false);
   };
   useEffect(()=>{loadAll();},[]);
+  // 자동 다시 읽기(조용히). 상품 수는 products 에서 세는 뷰라 products 도 본다.
+  useCsLive(['suppliers','products'], ()=>loadAll(true));
 
   // 채널 변경 (즉시 저장)
   const updateChannel=async(name,channel)=>{
@@ -10244,8 +10355,9 @@ function RefundReportTab({ reasons }){
   };
 
   // 데이터 로드 (기간 내 전체, 페이지네이션으로 안전하게)
-  const load = async ()=>{
-    setLoading(true);
+  useCsLive(['refunds'], ()=>load(true));
+  const load = async (quiet)=>{
+    if(quiet!==true) setLoading(true);
     // created_at 기준 기간 필터. to는 그날 끝까지 포함
     // ★ KST 하루로 묻는다(2026-11-03 · 시간대를 안 붙이면 DB 가 UTC 로 읽는다).
     const fromIso = kstFrom(from);
@@ -10599,8 +10711,8 @@ function RefundManagementPage({ currentUserEmail, goTicket, can }) {
   const [period,setPeriod]=useState('all');          // 'all','this_month','last_month','last_7d'
   const [activeKpi,setActiveKpi]=useState(null);     // null|'thisMonth'|'pendingRefund'|'pendingCafe24'|'needsReview'|'held'
 
-  const load = async ()=>{
-    setLoading(true);
+  const load = async (quiet)=>{
+    if(quiet!==true) setLoading(true);
     // 페이지네이션은 D-1에선 단순하게 500건까지 (충분히 큰 한도)
     const [r1,r2] = await Promise.all([
       sb.from('refunds').select('*').order('created_at',{ascending:false}).limit(500),
@@ -10609,10 +10721,14 @@ function RefundManagementPage({ currentUserEmail, goTicket, can }) {
     if(sbFail('환불 목록 조회',r1.error||r2.error)){ setLoading(false); return; }
     setRefunds(r1.data||[]);
     setReasons(r2.data||[]);
-    setSelectedIds(new Set());  // 데이터 새로 로드되면 stale한 선택 정리
+    // 데이터 새로 로드되면 stale한 선택 정리 — 자동 다시 읽기(quiet)는 «아직 있는 행» 의 체크를 남긴다
+    if(quiet===true){ const live = new Set((r1.data||[]).map(r=>r.id)); setSelectedIds(p=>new Set([...p].filter(id=>live.has(id)))); }
+    else setSelectedIds(new Set());
     setLoading(false);
   };
   useEffect(()=>{ load(); },[]);
+  // 자동 다시 읽기(12-08 제니 — 티켓에서 환불 요청한 건이 열린 환불 관리에 바로 안 뜸) · 필터·검색어·체크 그대로
+  useCsLive(['refunds','refund_reasons'], ()=>load(true), {skip:()=>bulkProcessing});
 
   // 사유 id → 사유 객체 매핑
   const reasonById = {};
@@ -11248,9 +11364,12 @@ function AgentAnalysisPage(){
   const [loading,setLoading]=useState(true);
 
   // 데이터 로드: 현재 기간 + 직전 같은 기간 동시에
-  const load=async(f,t)=>{
+  const lastArgsRef=useRef([from,to]);
+  useCsLive(['agent_daily_ops','agents'], ()=>load(...lastArgsRef.current, true));
+  const load=async(f,t,quiet)=>{
     if(!f||!t) return;
-    setLoading(true);
+    lastArgsRef.current=[f,t];
+    if(!quiet) setLoading(true);
     // 직전 같은 기간 계산
     const fDate=new Date(f), tDate=new Date(t);
     const days=Math.round((tDate-fDate)/(1000*60*60*24))+1;
@@ -11636,8 +11755,11 @@ function DelayRegisterTab({isMaster,isManager,canCreate=false,canUpdate=false,ca
   useEffect(()=>{ refreshActiveCount(); refreshMonthCounts(); },[]);
 
   // 메인 데이터 로드
-  const load = async(p, s, stat, sup, sort)=>{
-    setLoading(true);
+  // 자동 다시 읽기 — 지금 쪽·검색어·필터·정렬 그대로 · 조용히
+  useCsLive(['delayed_options'], async()=>{ refreshActiveCount(); refreshMonthCounts();
+    await load(page, search, statusFilter, supplierFilter, sortBy, true); });
+  const load = async(p, s, stat, sup, sort, quiet)=>{
+    if(!quiet) setLoading(true);
     try {
       let q = sb.from('delayed_options').select('*',{count:'exact'});
       if(stat==='active')        q = q.eq('is_delayed',true);
@@ -14002,8 +14124,8 @@ function AutoDeliveryRegisterTab({ currentUserEmail, canSend=false }) {
     return String(html).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   };
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (quiet) => {
+    if (quiet !== true) setLoading(true);
     try {
       const { data, error } = await sb.from('auto_delivery_templates')
         .select('*')
@@ -14012,13 +14134,14 @@ function AutoDeliveryRegisterTab({ currentUserEmail, canSend=false }) {
       setTemplates(data || []);
     } catch (e) {
       console.error('[AutoDeliveryRegisterTab] 로드 실패:', e);
-      toast('템플릿 로드 실패: ' + (e.message || e));
+      if (quiet !== true) toast('템플릿 로드 실패: ' + (e.message || e));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => { load(); }, []);
+  useCsLive(['auto_delivery_templates'], () => load(true));
 
   const toggleActive = async (tpl) => {
     try {
@@ -14675,8 +14798,9 @@ function AutoDeliveryHistoryTab() {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
-  const load = async () => {
-    setLoading(true);
+  useCsLive(['auto_delivery_logs'], () => load(true));
+  const load = async (quiet) => {
+    if (quiet !== true) setLoading(true);
     try {
       // 정렬: created_at 기준 (sent_at은 dry-run에서 null이라 부적합)
       // 화면에 표시되는 시각은 sent_at || created_at로 그대로 사용
@@ -15076,8 +15200,11 @@ function DelayHistoryTab({canSend=false}){
   };
 
   // ─── 데이터 로드 ──────────────────────────────────────────────────────
-  const load = async(pageIdx)=>{
-    setLoading(true);
+  // 자동 다시 읽기 — 체크한 줄이 있으면 미룬다(오발송 방지 — 읽으면 선택이 풀린다)
+  useCsLive(['delay_notifications'], async()=>{ await load(page, true); loadKpi(); },
+    {skip:()=>selectedIds.size>0});
+  const load = async(pageIdx, quiet)=>{
+    if(quiet!==true) setLoading(true);
     setSelectedIds(new Set());  // 페이지/필터 변경·새로고침 시 선택 초기화 (오발송 방지)
     try {
       // 페이지 데이터
@@ -22801,10 +22928,16 @@ function CsStatsPage(){
   const quick = (type)=>{ const [a,b] = quickRange(type); setFrom(a); setTo(b); };
   const quickOn = (type)=>{ const [a,b] = quickRange(type); return a===from && b===to; };
 
+  // 자동 다시 읽기 — 같은 기간으로 조용히(liveTick)
+  const [liveTick,setLiveTick] = useState(0);
+  const liveQuietRef = useRef(false);
+  useCsLive(['cs_tickets'], ()=>{ liveQuietRef.current = true; setLiveTick(t=>t+1); });
   useEffect(()=>{
     let alive = true;
+    const quiet = liveQuietRef.current; liveQuietRef.current = false;
     (async ()=>{
-      setLoading(true); setFailed(false);
+      if(!quiet) setLoading(true);
+      setFailed(false);
       const cols = 'id,created_at,closed_at,stage,cs_type,direction,supplier_name,product_code,product_name,assignee,main_ticket_id';
       let all = [], at = 0;
       const PAGE = 1000;
@@ -22823,7 +22956,7 @@ function CsStatsPage(){
       setRows(all); setLoading(false);
     })();
     return ()=>{ alive = false; };
-  },[from, to]);
+  },[from, to, liveTick]);
 
   // ── 좁히기 ──
   const supOf  = t=> t.supplier_name || '(공급사 없음)';
@@ -27817,6 +27950,7 @@ function CsSettleClosings(){
     if(sbFail('정산 마감 시점 읽기', error)) { setRows([]); return; }
     setRows(data||[]);
   };
+  useCsLive(['settle_closings'], ()=>load(), {skip:()=>busy});
   useEffect(()=>{ load();
     // 기본 = 지난달 정산월(오늘 KST 기준)
     const k = kstDay(new Date().toISOString()); const y = +k.slice(0,4), mo = +k.slice(5,7);
@@ -28115,6 +28249,8 @@ function CsSettleSettings({currentUserEmail, isMaster=false}){
     const {data} = await sb.from('settle_fee_rules').select('imported_at').order('imported_at',{ascending:false}).limit(1);
     setMeta({count:count||0, at:(data&&data[0]) ? data[0].imported_at : null});
   };
+  // 자동 다시 읽기 — 수수료표(목록은 tick 으로 · 쪽·검색어 그대로)
+  useCsLive(['settle_fee_rules'], ()=>{ loadMeta(); setListTick(t=>t+1); }, {skip:()=>busyFee});
   useEffect(()=>{ (async()=>{
     const r = await csLoadSetting('action_roles');
     setRow(r); setLoaded(true);
@@ -28344,6 +28480,8 @@ function CsMacroSettings({currentUserEmail}){
     const list = st && Array.isArray(st.value) ? st.value.filter(Boolean) : null;
     setCats(list && list.length ? list : CATS_FALLBACK);
   };
+  // 자동 다시 읽기 — 고치는 중(editId)·저장 중이면 미룬다
+  useCsLive(['cs_macros','console_settings'], ()=>load(), {skip:()=>busy || editId!==null});
 
   // 분류 목록을 저장한다. ★ 한 곳(console_settings)에만 담는다 — 매크로 행에서
   //   distinct 로 뽑으면 «아직 매크로가 없는 새 분류» 가 사라진다.
@@ -35403,6 +35541,8 @@ function CsSupplierDraftPage({ids, currentUserEmail, onBack, goTicket}){
   const [photoMap,setPhotoMap] = useState({});  // { ticket_id: [{url,name}, …] }
   const [supMap,setSupMap] = useState({});
   const [busy,setBusy]   = useState(false);
+  // 자동 다시 읽기 — 다른 사람이 먼저 접수한 건은 «티켓 등록» 이 아니게 되어 빠진다(두 번 접수 막기) · 보내는 중엔 미룸
+  useCsLive(['cs_tickets','cs_ticket_events','suppliers'], ()=>load(), {skip:()=>busy});
   const load = async ()=>{
     // ★★ 넘겨받은 번호가 없으면 «지금 접수 대기인 것 전부» 를 읽는다 — 사이드바
     //   메뉴로 바로 들어온 경우다(제니 2026-09-04). 목록에서 고르는 길과 메뉴로
@@ -36332,6 +36472,7 @@ function ManualsPage({currentUserEmail, role, can}){
     setFacetsRow(data || null);
   };
   useEffect(()=>{ loadFacets(); },[]);
+  useCsLive(['console_settings'], ()=>loadFacets(), {skip:()=>tab==='facets'});   // 분류 설정을 고치는 중엔 미룸
   // ★★★ 목록 탭이 «하나» 다(3단계) — 파일과 문서를 갈라 두면 찾는 사람이 먼저
   //   «어디에 있을까» 를 정해야 한다. 그건 찾는 사람이 답할 수 없는 질문이다.
   // ★★★ «쓰임새» 는 **«관리자 이상»**(master·manager)만 본다 — 제니 2026-09-17:
@@ -36412,6 +36553,8 @@ function ManualListTab({facets, canEdit, canDelete, currentUserEmail, role}){
     setDocs(data||[]);
   };
   useEffect(()=>{ load(); },[]);
+  // 자동 다시 읽기 — 등록·고치기 창이 열려 있으면 미룬다
+  useCsLive(['manual_docs'], ()=>load(), {skip:()=>edit!==null});
 
   // ★ 본문 전체를 화면으로 내리지 않는다 — DB 함수가 «찾은 자리 앞뒤» 만 준다.
   useEffect(()=>{
@@ -38334,6 +38477,9 @@ function MsgTemplatesPage({currentUserEmail, can, role}){
     setImgUrls(await msgTplSignUrls(paths));
   };
   useEffect(()=>{ load(); },[]);
+  // 자동 다시 읽기 — 고치는 중(edit·분류 창·링크 고침)이면 미룬다 · 고른 템플릿·적은 빈칸 값은 그대로
+  useCsLive(['msg_templates','msg_template_cats'], ()=>load(), {skip:()=>edit!==null || catOpen});
+  useCsLive(['console_settings'], ()=>loadLink(), {skip:()=>linkEdit!==null});
 
   const catById = {}; cats.forEach(c=>{ catById[c.id] = c; });
   const tops = cats.filter(c=>!c.parent_id);
@@ -40589,6 +40735,7 @@ function CsAccountAdmin({session, card, head}){
     setList(r.list||[]);
   };
   useEffect(()=>{ load(); },[]);
+  useCsLive(['console_users'], ()=>load(), {skip:()=>open});   // 계정 추가 칸을 연 동안은 미룸
 
   const create = async ()=>{
     if(!f.email.trim() || f.password.length<8){
