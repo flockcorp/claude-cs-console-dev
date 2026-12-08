@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208l_contacts_bookmark -->
+<!-- (2026-12-08 l) 📋 공급사 연락망 북마크(제니 «수수료처럼»). supplier-contacts-bookmark.html(백업 저장소 tools/make_contacts_bookmarklet.js 가 만든다 · 읽기만 · 비밀값·외부 주소 없음) — 정산 시스템 «공급사코드» 표를 모든 쪽(DataTables 면 받아 둔 줄 · 아니면 page=N) 읽어 머리글 그대로 탭 표로 복사 · 칸 안 줄바꿈(<br>) 살림 · 머리글 없는 칸(체크박스) 뺌. 연락망 탭 붙여넣기 칸에 «설치 페이지 열기». ★ promote.js 는 index.html 만 → 운영엔 이 파일을 따로 복사. SQL 없음. -->
 <!-- v20261208k_system_gear_center -->
 <!-- (2026-12-08 k) 시스템 프로필 톱니가 살짝 위로 떠 있었다(제니) — 글자 ⚙ 는 글꼴 위아래 여백 탓. 가운데가 (12,12) 인 SVG 톱니로 바꿈 · 재어 보니 동그라미 중심과 차이 0px. SQL 없음. -->
 <!-- v20261208j_note_action_in_body -->
@@ -7460,7 +7462,10 @@ function SupplierContactsTab({isMaster, supplierNames, currentUserEmail, compact
           {showPaste && (
             <>
               <div style={{fontSize:10.5,color:'var(--sub)',lineHeight:1.7,marginBottom:8}}>
-                머리글 줄까지 <b>그대로</b> 붙여 주세요. 메모처럼 <b>칸 안에 줄바꿈이 있어도</b> 됩니다 —
+                정산 시스템 연락망 화면에서 북마크 <b>«📋 연락망 전체 복사»</b> 를 누른 뒤 붙여넣으세요(모든 쪽을 한 번에 읽어 옵니다).
+                {' '}<a href="supplier-contacts-bookmark.html" target="_blank" rel="noopener"
+                  style={{color:'var(--accent)',fontWeight:600}}>북마크가 없으면 → 설치 페이지 열기</a>
+                <br/>손으로 복사할 때는 머리글 줄까지 <b>그대로</b> 붙여 주세요. 메모처럼 <b>칸 안에 줄바꿈이 있어도</b> 됩니다 —
                 줄이 공급사코드(S…)로 시작할 때만 새 공급사로 봅니다.
               </div>
               <textarea value={paste} onChange={e=>setPaste(e.target.value)} rows={7}
