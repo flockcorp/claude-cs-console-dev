@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208f_detail_stale_check -->
+<!-- (2026-12-08 f) 티켓 상세 — 이 탭으로 돌아올 때(콘솔 탭·브라우저 탭·창) 다른 곳에서 이 티켓(묶음)의 값·이력이 바뀌었으면 «변경된 내용이 있습니다» 창 → [확인] 다시 읽기 · [나중에] 그대로(같은 변경으론 다시 안 물음). 저장 안 한 값이 있으면 «사라집니다» 경고(② 적던 글은 남음). 지워졌으면 «삭제되었습니다 → 목록으로». 견주기 = 묶음 updated_at + 이력 줄 수·마지막 번호(제니 — #106 환불 완료가 열린 탭에 안 보임). SQL 없음. -->
 <!-- v20261208e_edit_history_all -->
 <!-- (2026-12-08 e) «값 변경 이력» 빠지던 곳 채움(제니 «수정·업데이트되는 항목은 모두»): ①환불 완료로 상태가 바뀔 때 «상태 : 환불 대기 -> 환불 완료» ②환불 요청으로 티켓에 환불이 연결될 때 «환불 연결 : — -> 환불 #N» ③★ 접수 사유 표시 켬/끔(어느 줄인지 시각·쪽 · 묶음이면 함께 적용) ④묶음 일부 삭제(SQL) — 새 메인에 «묶음 : … -> … / 메인 : #a -> #b», 앞 티켓을 바꾼 티켓에 «앞 티켓 : #a -> #b». SQL 은 cs_tickets_delete_partial.sql(dev 적용 끝 · 운영 먼저). -->
 <!-- v20261208d_new_head_preview -->
@@ -32618,7 +32620,71 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
     } else setByPhone([]);
     prodTRef.current = data;
     await loadProdD(data);
+    // 지금 화면이 본 «모양» 을 기억한다 — 탭으로 돌아왔을 때 이것과 견준다(아래 checkChanged).
+    sigRef.current = await readSig().catch(()=>null);
   };
+  // ── 다른 곳에서 바뀌었나 (제니 2026-12-08) ─────────────────────────────────
+  // 제보: 한 탭에 #106 을 열어 둔 채 다른 탭(환불 관리)에서 환불 완료 → 티켓은 «환불 완료» 가
+  //   됐는데 열려 있던 화면은 «환불 대기» 그대로였다(탭은 화면을 버리지 않고 살려 둔다).
+  // → 이 탭으로 «돌아올 때»(콘솔 탭 · 브라우저 탭 · 창) 상태·① 티켓 정보·② 내용이 바뀌었는지 묻고,
+  //   바뀌었으면 «변경된 내용이 있습니다» 창 → [확인] 이면 다시 읽는다.
+  // ★ 견주는 것: 묶음 티켓들의 updated_at(값이 바뀌면 트리거가 움직인다) + 이력 줄 수·마지막 번호.
+  // ★ 내가 이 화면에서 저장한 것은 저장 뒤 load() 가 다시 기억하므로 묻지 않는다.
+  const sigRef = useRef(null);
+  const rootRef = useRef(null);
+  const askingRef = useRef(false);
+  const liveRef = useRef({});
+  liveRef.current = {t, edit};
+  const readSig = async ()=>{
+    const d = prodTRef.current; if(!d) return null;
+    const mainId = d.main_ticket_id || d.id;
+    const {data:rows, error:e1} = await sb.from('cs_tickets').select('id,updated_at')
+      .or('id.eq.'+ticketId+',id.eq.'+mainId+',main_ticket_id.eq.'+mainId).order('id',{ascending:true});
+    if(e1) return null;
+    const ids = (rows||[]).map(r=>r.id);
+    if(ids.indexOf(ticketId)<0) return 'gone';
+    const {data:ev, count, error:e2} = await sb.from('cs_ticket_events')
+      .select('id',{count:'exact'}).in('ticket_id', ids).order('id',{ascending:false}).limit(1);
+    if(e2) return null;
+    return (rows||[]).map(r=>r.id+'@'+r.updated_at).join(',')+'|'+count+':'+((ev&&ev[0]&&ev[0].id)||0);
+  };
+  const checkChanged = async ()=>{
+    if(askingRef.current || !sigRef.current) return;
+    if(!rootRef.current || !rootRef.current.offsetParent) return;   // 지금 보이는 탭일 때만
+    if(document.visibilityState==='hidden') return;
+    askingRef.current = true;
+    try{
+      const now = await readSig().catch(()=>null);
+      if(!now || now===sigRef.current) return;
+      if(now==='gone'){
+        sigRef.current = now;
+        await csConfirmBox({alert:'이 티켓은 다른 곳에서 삭제되었습니다.',
+          text:'확인을 누르면 티켓 목록으로 돌아갑니다.', ok:'확인', cancel:'이 화면에 남기'})
+          .then(ok=>{ if(ok && onBack) onBack(); });
+        return;
+      }
+      const {t:lt, edit:le} = liveRef.current;
+      const dirty = !!(lt && le && JSON.stringify(le)!==JSON.stringify(toEdit(lt)));
+      const ok = await csConfirmBox({
+        alert: dirty ? '⚠ 이 화면에서 고치고 저장하지 않은 값은 사라집니다.\n(② 작성칸에 적던 글은 그대로 남습니다.)' : null,
+        text: '변경된 내용이 있습니다.\n다른 탭이나 다른 사람이 이 티켓의 상태 · 티켓 정보 · 내용을 바꿨습니다.\n확인을 누르면 바뀐 내용으로 다시 불러옵니다.',
+        ok:'확인', cancel:'나중에'});
+      if(ok) await load();
+      else sigRef.current = now;   // «나중에» — 같은 변경으로는 다시 묻지 않는다(또 바뀌면 다시 묻는다)
+    } finally { askingRef.current = false; }
+  };
+  useEffect(()=>{
+    const onShown = (e)=>{ if(myTabD && (e && e.detail)!==myTabD) return; setTimeout(checkChanged, 50); };
+    const onVis = ()=>{ if(document.visibilityState==='visible') checkChanged(); };
+    window.addEventListener('cs-tab-shown', onShown);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return ()=>{
+      window.removeEventListener('cs-tab-shown', onShown);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+  },[ticketId]);
   // ③ 상품 CS 정보만 다시 읽는 길 — load 와 «탭으로 돌아왔을 때» 가 함께 쓴다(12-03 제니 —
   //   [수정 바로하기]로 상품을 고치고 이 탭으로 돌아오면 바로 반영). 등록 화면(CsNewTicketPage)과 같은 규칙.
   const prodTRef = useRef(null);
@@ -32802,6 +32868,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
       }).select('*');
       csEventFail(eIn, '접수 사유 표시는 저장됐지만 값 변경 이력이 남지 않았습니다.');
       if(!eIn && ins && ins.length) setEvents(p=>(p||[]).concat(ins));
+      // 내가 바꾼 것 — «다른 곳에서 바뀌었다» 로 묻지 않게 기억을 새로 한다.
+      sigRef.current = await readSig().catch(()=>null);
     }
     if(done < ids.length){
       toast('이 티켓에는 적용했지만 묶음의 나머지 '+(ids.length-done)+'건에는 적용되지 않았습니다.\n'
@@ -33188,7 +33256,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
   // (회수 주소지가 입력칸이 되면서 «보여 줄 한 줄» 은 더 필요 없어졌다 — 2026-09-02)
 
   return (
-    <div className="section" style={{contain:'inline-size'}}>
+    <div ref={rootRef} className="section" style={{contain:'inline-size'}}>
       {handoff && (
         <CsRefundHandoff t={t} currentUserEmail={currentUserEmail}
           canLink={csCanLinkRefund(fieldRules, role)}
