@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208i_avatars_and_note_head -->
+<!-- (2026-12-08 i) 제니 둘(젠데스크 캡처 참고). ① 티켓 ② 내용 이력 줄: «작성자 • 시각» 을 오른쪽 끝에서 칩(고객·원룸만들기·공급사·값 변경) 바로 오른쪽으로. ☆·#번호 뒤에 · [지우기]/[복사]는 오른쪽 그대로. ② 계정 프로필 사진: 이력 줄 맨 앞 동그라미(사진 없으면 이름 첫 글자 · 시스템 ⚙) · 계정 정보 › [프로필] 탭(누구나 자기 것 올리기·바꾸기·지우기) · 콘솔 계정 표 [사진] 열(운영팀이 눌러 남의 것 바꾸기) · 왼쪽 아래 내 계정도 사진. 가운데 정사각형 128px webp 로 줄여 비공개 버킷 avatars 에(<user_id>/<시각>.webp) · 서명 주소 하루 · console_user_names 에 avatar_path. 다른 사람이 바꾸면 console_users 도장으로 다시 그림. ★ SQL sql/console_avatars.sql(dev 적용 끝 · 운영은 승격 전에) · 운영 적용 날 mask_only 한 번. -->
 <!-- v20261208h_all_menus_live_reload -->
 <!-- (2026-12-08 h) 모든 메뉴 자동 다시 읽기(제니 «티켓 목록처럼»). useCsLive(표들, 다시읽기, {skip}) — ① 같은 브라우저: 내 저장(fetch 감싸기)이 0.4초 뒤 그 표를 읽는 화면에 알림 + BroadcastChannel('cs-live') 로 다른 탭에도 ② 다른 사람·PC: 20초마다 sb.rpc('console_table_stamps') 로 표별 변경 횟수 비교(DB 가 몇 초 늦게 모음). 안 보이는 탭은 돌아올 때 한 번. 고치는 중·고른 것·보내는 중이면 미룸(skip). 필터·쪽·고른 것은 그대로, 조용히(읽는 중 표시 없이). 대상 = 대시보드·근태·감사 로그·계정·입력 이력·상품·공급사·연락망·환불 관리·환불 리포트·상담원 분석·배송지연·자동 발송 템플릿·이력·알림·정산 마감·수수료표·CS 설정 문구·공급사 접수·CS 통계·메뉴얼·안내 템플릿·사용자 관리. 뺀 것 = 비용 비교(자체 충돌 장치) · 발주 분류(파일 도구) · 티켓 목록·상세(원래 장치). ★ 운영 승격 전 SQL sql/console_table_stamps.sql 먼저(없으면 다른 사람 저장만 안 잡힘 · 화면은 안 깨짐). -->
 <!-- v20261208g_detail_stale_notice_only -->
@@ -1818,6 +1820,7 @@ const CS_LIVE_RPC_TABLES = {
   cs_tickets_delete_partial: ['cs_tickets','cs_ticket_events'],
   settle_closing_set: ['settle_closings'], settle_closing_delete: ['settle_closings'],
   settle_fee_rules_replace: ['settle_fee_rules'],
+  console_set_avatar: ['console_users'],
 };
 const csLive = { subs: new Set(), stamps: null, timer: null, polling: false, bc: null };
 try{ csLive.bc = new BroadcastChannel('cs-live'); csLive.bc.onmessage = (e)=>{ const tl = e && e.data && e.data.tables; if(Array.isArray(tl)) csLiveFire(tl); }; }catch(_e){}
@@ -21456,6 +21459,61 @@ let CS_USER_NAMES = {};   // 이메일(소문자) -> 이름
 //   것이 바로 이 기능의 목적**이라, 옛 방식으로는 그 사람이 목록에 아예 없다.
 //   ★ 같은 조회를 두 번 하지 않는다. 이름 지도와 명단은 «같은 한 줄» 에서 온다.
 let CS_USERS = [];        // [{email, label, role}]
+let CS_AVATAR_URLS = {};  // 이메일(소문자) -> 프로필 사진 서명 주소 (2026-12-08)
+// 이름·사진 지도를 다시 읽고 화면 전체에 알린다(App 이 듣고 다시 그린다)
+async function csReloadNames(){ await csLoadUserNames(); window.dispatchEvent(new Event('cs-names')); }
+// ── 프로필 사진 (2026-12-08 · 제니 «누가 작성한 건지 직관적으로» · 젠데스크 참고) ──
+//   가운데를 정사각형으로 잘라 128px webp 로 줄여 올린다(버킷 1MB 상한 · 이력 줄마다 그려도 가볍게).
+//   경로는 «<user_id>/<시각>.webp» — 바꿀 때마다 새 이름이라 옛 사진이 캐시에 붙들리지 않는다.
+async function csAvatarUpload(userId, file){
+  if(!file || !/^image\//.test(file.type||'')) throw new Error('그림 파일(jpg·png·webp)만 올릴 수 있습니다.');
+  const img = await createImageBitmap(file);
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const k = Math.min(img.width, img.height);
+  c.getContext('2d').drawImage(img, (img.width-k)/2, (img.height-k)/2, k, k, 0, 0, S, S);
+  const blob = await new Promise(r=>c.toBlob(r, 'image/webp', 0.9));
+  if(!blob) throw new Error('그림을 줄이지 못했습니다.');
+  const path = userId+'/'+Date.now()+'.webp';
+  const {error} = await sb.storage.from('avatars').upload(path, blob, {contentType:'image/webp', upsert:false});
+  if(error) throw new Error('올리기 실패: '+(error.message||''));
+  const {error:e2} = await sb.rpc('console_set_avatar', {p_user:userId, p_path:path});
+  if(e2) throw new Error('저장 실패: '+(e2.message||''));
+  await csAvatarSweep(userId, path);
+  await csReloadNames();
+}
+async function csAvatarClear(userId){
+  const {error} = await sb.rpc('console_set_avatar', {p_user:userId, p_path:null});
+  if(error) throw new Error('지우기 실패: '+(error.message||''));
+  await csAvatarSweep(userId, null);
+  await csReloadNames();
+}
+// 그 계정 폴더의 옛 사진을 치운다(지금 것만 남김) — 실패해도 조용히(곁다리 일)
+async function csAvatarSweep(userId, keep){
+  try{
+    const {data:ls} = await sb.storage.from('avatars').list(userId);
+    const old = (ls||[]).map(o=>userId+'/'+o.name).filter(p=>p!==keep);
+    if(old.length) await sb.storage.from('avatars').remove(old);
+  }catch(_e){}
+}
+// 동그란 프로필 — 사진이 없으면 이름 첫 글자 · 시스템 줄은 ⚙
+const CS_AVATAR_HUES = ['#2A478D','#0E7C66','#8A4FBF','#B5562B','#1F7A9E','#9C3D5A','#5B6B1E','#6B4E2E'];
+function CsAvatar({email, system, size=28, onClick, title}){
+  const base = {width:size,height:size,borderRadius:'50%',flex:'0 0 auto',display:'inline-flex',
+    alignItems:'center',justifyContent:'center',overflow:'hidden',lineHeight:1,userSelect:'none',
+    cursor: onClick ? 'pointer' : 'default'};
+  if(system) return <span title={title||'시스템'} onClick={onClick}
+    style={{...base,background:'var(--panel-bg)',border:'1px solid var(--border)',
+      fontSize:Math.round(size*.5),color:'var(--sub)'}}>⚙</span>;
+  const key = String(email||'').toLowerCase();
+  const name = csShortUser(email);
+  const url = CS_AVATAR_URLS[key];
+  if(url) return <img src={url} alt={name} title={title||name} onClick={onClick}
+    style={{...base,objectFit:'cover',border:'1px solid var(--border)'}}/>;
+  let h = 0; for(let i=0;i<key.length;i++) h = (h*31 + key.charCodeAt(i)) >>> 0;
+  return <span title={title||name} onClick={onClick}
+    style={{...base,background:CS_AVATAR_HUES[h % CS_AVATAR_HUES.length],color:'#fff',
+      fontSize:Math.round(size*.45),fontWeight:700}}>{(name||'?').trim().charAt(0) || '?'}</span>;
+}
 async function csLoadUserNames(){
   const {data,error} = await sb.rpc('console_user_names');
   // ★ 실패해도 조용히 넘어간다 — 이름이 «없어서» 이메일로 보이는 것은 화면이
@@ -21464,6 +21522,17 @@ async function csLoadUserNames(){
   const map = {};
   (data||[]).forEach(r=>{ if(r.email && r.label) map[String(r.email).toLowerCase()] = r.label; });
   CS_USER_NAMES = map;
+  // 프로필 사진(2026-12-08) — 비공개 버킷이라 서명 주소(하루)로 바꿔 둔다. 실패해도 첫 글자 동그라미로 돈다.
+  try{
+    const withAv = (data||[]).filter(r=>r.email && r.avatar_path);
+    const av = {};
+    if(withAv.length){
+      const byPath = {}; withAv.forEach(r=>{ byPath[r.avatar_path] = String(r.email).toLowerCase(); });
+      const {data:su} = await sb.storage.from('avatars').createSignedUrls(withAv.map(r=>r.avatar_path), 60*60*24);
+      (su||[]).forEach(s=>{ if(s && s.signedUrl && byPath[s.path]) av[byPath[s.path]] = s.signedUrl; });
+    }
+    CS_AVATAR_URLS = av;
+  }catch(e){ console.error('[프로필 사진] 주소 실패:', e); }
   CS_USERS = (data||[]).filter(r=>r.email)
     .map(r=>({email:String(r.email), label:r.label||String(r.email).split('@')[0],
               role:r.console_role||''}))
@@ -33855,6 +33924,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               border: '1px solid '+(plain ? 'transparent' : c.bd)}}>
               <div style={{width:3,borderRadius:2,flex:'0 0 auto',alignSelf:'stretch',
                 background: rail, opacity: isEdit?.6:1}}></div>
+              {/* 프로필(2026-12-08 · 제니 · 젠데스크처럼) — 누가 적었나를 얼굴로 */}
+              <CsAvatar email={e.actor} system={e.side==='시스템'} size={isEdit?24:30}/>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{display:'flex',gap:7,alignItems:'baseline',flexWrap:'wrap'}}>
                   {isEdit ? (
@@ -33878,6 +33949,11 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                       )}
                     </>
                   )}
+                  {/* ★ 작성자 • 시각 — 칩 바로 오른쪽(2026-12-08 제니 · 젠데스크처럼). 굵게·본문색은 11-03 그대로. */}
+                  <span style={{fontSize:11.5,color:'var(--text)',fontWeight:700,whiteSpace:'nowrap'}}>
+                    {e.side==='시스템' ? '시스템' : csShortUser(e.actor)}
+                    <span style={{color:'var(--sub)',fontWeight:400,margin:'0 5px'}}>•</span>
+                    <span style={{fontFamily:MONO,fontWeight:700,fontSize:11}}>{csStamp(e.created_at)}</span></span>
                   {/* 묶음이면 «어느 티켓의 일인가» 를 붙인다 — 값 변경은 티켓마다
                       따로 남으므로 표시가 없으면 뒤섞여 읽힌다. */}
                   {group.length>1 && (
@@ -33885,7 +33961,6 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                       color: e.ticket_id===t.id ? 'var(--accent)' : 'var(--sub)',
                       opacity: e.ticket_id===t.id ? 1 : .7}}>#{e.ticket_id}</span>
                   )}
-                  <div style={{flex:1}}></div>
                   {/* ★★ 시스템이 남긴 줄은 작성자를 «시스템» 으로 적는다(제니 2026-09-03).
                       그전에는 그 줄을 만든 워크플로 이름(workflow)이 그대로 찍혀서,
                       읽는 사람에게는 «누구지?» 인 이름이 사람 자리에 앉아 있었다.
@@ -33918,11 +33993,8 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
                   {/* 🐞 2026-11-03 제니 「날짜 숫자가 뭉개져 보인다」 — 'monospace' 10px = 윈도우에서
                       Courier New(가는 획). MONO 상수 + 11px + 굵기로 바꾸고, 작성자(한글)는
                       고정폭에서 빼 콘솔 글꼴로 둔다. */}
-                  {/* ★ 날짜·작성자 모두 굵게 · 글자색 본문색(제니 2026-11-03 「볼드체로 잘 보이게」). */}
-                  <span style={{fontSize:11,color:'var(--text)',fontWeight:700,whiteSpace:'nowrap'}}>
-                    <span style={{fontFamily:MONO,fontWeight:700}}>
-                      {csStamp(e.created_at)}</span>{' '}
-                    {e.side==='시스템' ? '시스템' : csShortUser(e.actor)}</span>
+                  {/* ★ 날짜·작성자는 칩 바로 오른쪽으로 옮겼다(2026-12-08 제니 · 젠데스크처럼 «이름 • 시각»). */}
+                  <div style={{flex:1}}></div>
                   {/* ★ 지울 수 있는 사람: 그 글을 쓴 본인, 또는 master. DB 정책도 같다.
                       ★★ 시스템 줄에는 «지우기» 를 두지 않는다(제니 2026-09-03).
                         그건 사람이 «적은 글» 이 아니라 «일어난 일의 기록» 이다. 지우면
@@ -40896,7 +40968,7 @@ function CsAccountAdmin({session, card, head}){
           <div style={{overflowX:'auto'}}>
             <table style={{width:'100%',borderCollapse:'collapse',fontSize:11.5}}>
               <thead><tr>
-                {['이메일','이름','권한','마지막 로그인',''].map((c,i)=>(
+                {['사진','이메일','이름','권한','마지막 로그인',''].map((c,i)=>(
                   <th key={i} style={{textAlign:'left',padding:'6px 8px',color:'var(--head-ink)',
                     borderBottom:'1px solid var(--border)',whiteSpace:'nowrap',
                     fontSize:10.5,fontWeight:700}}>{c}</th>
@@ -40906,6 +40978,22 @@ function CsAccountAdmin({session, card, head}){
                 {list.map(u=>(
                   <React.Fragment key={u.user_id}>
                     <tr style={{borderBottom:'1px solid var(--border)'}}>
+                      {/* 프로필 사진(2026-12-08) — 운영팀은 남의 사진도 눌러 바꾼다 */}
+                      <td style={{padding:'5px 8px',width:40}}>
+                        {u.registered ? (
+                          <CsAvatar email={u.email} size={26}
+                            title={busy ? '저장 중…' : '눌러서 사진 바꾸기'}
+                            onClick={()=>{ if(busy) return;
+                              const inpEl = document.createElement('input'); inpEl.type='file';
+                              inpEl.accept='image/png,image/jpeg,image/webp';
+                              inpEl.onchange = async ()=>{ const fl = inpEl.files && inpEl.files[0]; if(!fl) return;
+                                setBusy(true);
+                                try{ await csAvatarUpload(u.user_id, fl); toast(csShortUser(u.email)+' 님 사진을 바꿨습니다.'); }
+                                catch(er){ toast(String((er&&er.message)||er),'warn'); }
+                                finally{ setBusy(false); } };
+                              inpEl.click(); }}/>
+                        ) : <span style={{color:'var(--sub)'}}>—</span>}
+                      </td>
                       <td style={{padding:'7px 8px',fontFamily:MONO,fontSize:11,
                         color: u.registered ? 'var(--text)' : 'var(--sub)'}}>
                         {u.email}
@@ -40959,7 +41047,7 @@ function CsAccountAdmin({session, card, head}){
                       </td>
                     </tr>
                     {resetId===u.user_id && (
-                      <tr><td colSpan={5} style={{padding:'8px',background:'var(--bg)'}}>
+                      <tr><td colSpan={6} style={{padding:'8px',background:'var(--bg)'}}>
                         <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
                           <span style={{fontSize:11,color:'var(--sub)'}}>
                             {u.email} 의 새 비밀번호</span>
@@ -41525,6 +41613,57 @@ function CsThemePick({card, head}){
   );
 }
 
+// 내 프로필 사진 (2026-12-08 · 제니 «누가 작성한 건지 직관적으로») — 티켓 이력 줄 맨 앞에 보인다.
+function CsMyAvatarCard({session, card, head}){
+  const [busy,setBusy] = useState(false);
+  const [, setTick] = useState(0);
+  useEffect(()=>{ const f=()=>setTick(t=>t+1); window.addEventListener('cs-names',f);
+    return ()=>window.removeEventListener('cs-names',f); },[]);
+  const fileRef = useRef(null);
+  const email = session.user.email;
+  const has = !!CS_AVATAR_URLS[String(email||'').toLowerCase()];
+  const pick = async (file)=>{
+    if(!file) return;
+    setBusy(true);
+    try{ await csAvatarUpload(session.user.id, file); toast('프로필 사진을 바꿨습니다.'); }
+    catch(e){ toast(String((e&&e.message)||e),'warn'); }
+    finally{ setBusy(false); if(fileRef.current) fileRef.current.value=''; }
+  };
+  const clear = async ()=>{
+    if(!(await csConfirmBox({text:'프로필 사진을 지웁니다.\n지우면 이름 첫 글자 동그라미로 보입니다.', ok:'지우기', cancel:'취소'}))) return;
+    setBusy(true);
+    try{ await csAvatarClear(session.user.id); toast('프로필 사진을 지웠습니다.'); }
+    catch(e){ toast(String((e&&e.message)||e),'warn'); }
+    finally{ setBusy(false); }
+  };
+  const btnS = {padding:'7px 13px',borderRadius:8,fontSize:12,fontWeight:700,fontFamily:'inherit',
+    cursor:busy?'default':'pointer',whiteSpace:'nowrap'};
+  return (
+    <div style={card}>
+      <div style={head}>프로필 사진</div>
+      <div style={{padding:'18px 20px',display:'flex',gap:18,alignItems:'center',flexWrap:'wrap'}}>
+        <CsAvatar email={email} size={72}/>
+        <div style={{flex:1,minWidth:240}}>
+          <div style={{fontSize:13,fontWeight:700,color:'var(--text)',marginBottom:4}}>{csShortUser(email)}</div>
+          <div style={{fontSize:11.5,color:'var(--sub)',lineHeight:1.7,marginBottom:10}}>
+            티켓 «② 내용» 의 이력 줄 맨 앞에 보입니다 — 누가 남긴 글인지 한눈에 알 수 있게.
+            <br/>가운데를 정사각형으로 잘라 작게 줄여 저장합니다. 사진이 없으면 이름 첫 글자로 보입니다.
+          </div>
+          <div style={{display:'flex',gap:8}}>
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" style={{display:'none'}}
+              onChange={e=>pick(e.target.files && e.target.files[0])}/>
+            <button disabled={busy} onClick={()=>fileRef.current && fileRef.current.click()}
+              style={{...btnS,background:'#2A478D',border:'1px solid #2A478D',color:'#fff'}}>
+              {busy ? '저장 중…' : has ? '사진 바꾸기' : '사진 올리기'}</button>
+            {has && <button disabled={busy} onClick={clear}
+              style={{...btnS,background:'transparent',border:'1px solid var(--border)',color:'var(--sub)'}}>지우기</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSaved,can}){
   const isMaster=role==='master';
   // ★ 칩 — 성격이 다른 것을 다른 화면으로 보낸다(제니 2026-09-04). 기본은 «알림» 이다:
@@ -41685,7 +41824,7 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
             알림(읽고 판단하는 것) 다음, 관리자용 탭들 앞에 둔다.
             ★ 칩에서 탭으로 옮겼다(2026-09-08) — 화면을 바꾸는 것은 콘솔에서 탭이다. */}
         <CsPageTabs value={tab} onChange={setTab}
-          tabs={[{id:'alert',label:'알림',badge:alerts.length||null},{id:'view',label:'화면'}]
+          tabs={[{id:'alert',label:'알림',badge:alerts.length||null},{id:'view',label:'화면'},{id:'profile',label:'프로필'}]
             .concat(isMaster?[{id:'account',label:'콘솔 계정'},{id:'menu',label:'메뉴별 설정'}]:[])}/>
 
         {/* ── 화면 모드 (제니 2026-09-07) ─────────────────────────────────── */}
@@ -41698,6 +41837,9 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
               currentUserEmail={session.user.email} onSaved={onNavSaved}/>}
           </div>
         )}
+
+        {/* ── 프로필 사진 (2026-12-08 제니) — 누구나 자기 것 ─────────────── */}
+        {tab==='profile' && <CsMyAvatarCard session={session} card={card} head={head}/>}
 
         {/* ── 콘솔 계정 — 폭을 다 쓴다(표에 가로 스크롤이 없게) ───────────── */}
         {tab==='account' && isMaster && (
@@ -41972,6 +42114,10 @@ function App() {
   // ★ 이름 지도가 «도착했다» 를 화면에 알리는 값(2026-09-04). 지도 자체는 모듈 변수에
   //   있고 이 숫자는 «다시 그려라» 는 신호일 뿐이다 — 값은 아무도 읽지 않는다.
   const [namesTick,setNamesTick]=useState(0);
+  // 이름·프로필 사진이 바뀌면 다시 그린다 — 내 화면(cs-names) · 다른 탭·사람(console_users 도장)
+  useEffect(()=>{ const f=()=>setNamesTick(t=>t+1); window.addEventListener('cs-names',f);
+    return ()=>window.removeEventListener('cs-names',f); },[]);
+  useCsLive(['console_users'], ()=>{ if(session) csReloadNames(); });
   // ★ 「누가 어느 메뉴를 보나」 — 설정(console_settings.menu_roles)에서 읽는다(2026-09-04).
   //   ★ 못 읽으면 null 이고, 그때는 csMenuAllows 가 «코드 기본» 으로 돈다 —
   //     못 읽었다고 다 열리면 그게 사고다.
@@ -42781,7 +42927,10 @@ function App() {
                 여기(부모)에도 넣으면 같은 자리에서 두 툴팁이 겹친다. */}
           <div className={"user-info"+(page==='account'?' active':'')} onClick={()=>navigateTo('account')}
             title={navCollapsed ? (session.user.email+' · 계정 정보 · 설정') : '계정 정보 · 설정'}>
-            <div className="user-avatar">{session.user.email?.[0]?.toUpperCase()}</div>
+            {/* 프로필 사진이 있으면 사진(2026-12-08) — 없으면 예전 글자 동그라미 그대로 */}
+            {CS_AVATAR_URLS[String(session.user.email||'').toLowerCase()]
+              ? <CsAvatar email={session.user.email} size={30} title={session.user.email}/>
+              : <div className="user-avatar">{session.user.email?.[0]?.toUpperCase()}</div>}
             {/* ★ 접으면 이 덩어리(이메일·권한 뱃지)만 사라지고 아바타와 종은 남는다 —
                 «내가 누구로 들어와 있나» 는 아바타 글자와 툴팁이, 알림은 종이 말한다.
                 클래스를 붙인 이유: 자리(:nth-child)로 지우면 안에 조각을 하나 더
