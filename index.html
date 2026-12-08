@@ -23598,6 +23598,7 @@ function csMergeNotes(rows, mainId, oldMainId){
       if(!wasGrouped) L.push('묶음 : 단독 -> #'+mainId+' 의 서브');
       else if(oldMainId!==mainId) L.push('메인 : #'+oldMainId+' -> #'+mainId);
       else return;   // 원래 서브였고 메인도 그대로 — 값도 이미 같다고 보고 적지 않는다(아래 값이 다르면 적음)
+      if((r.intake_path||'')!==(m.intake_path||'')) L.push('접수 경로 : '+(r.intake_path||'—')+' -> '+(m.intake_path||'—'));
       if((r.cs_type||'')!==(m.cs_type||'')) L.push('유형 : '+(r.cs_type||'—')+' -> '+(m.cs_type||'—'));
       if((r.direction||'')!==(m.direction||'')) L.push('방향 : '+(r.direction||'미정')+' -> '+(m.direction||'미정'));
       if((r.stage||'')!==(m.stage||'') && CS_MERGE_LOCKED.indexOf(r.stage)<0 && CS_MERGE_LOCKED.indexOf(m.stage)<0)
@@ -32996,7 +32997,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
     // 묶기 후보(2026-12-08) — 같은 주문 · 같은 공급사(카페24 공급사 코드, 없으면 이름) · 묶음에 안 든 독립 티켓
     if(data.order_id){
       const {data:ot} = await sb.from('cs_tickets')
-        .select('id,order_item_code,product_name,option_name,supplier_name,main_ticket_id,stage,cs_type,direction,assignee,recheck_at,sup:cafe24_snapshot->>supplier_id')
+        .select('id,order_item_code,product_name,option_name,supplier_name,main_ticket_id,stage,intake_path,cs_type,direction,assignee,recheck_at,sup:cafe24_snapshot->>supplier_id')
         .eq('order_id', data.order_id).order('id',{ascending:true});
       const list = ot||[];
       const supKey = r=> (r && (r.sup || r.supplier_name)) || '';
