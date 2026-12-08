@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208e_edit_history_all -->
+<!-- (2026-12-08 e) «값 변경 이력» 빠지던 곳 채움(제니 «수정·업데이트되는 항목은 모두»): ①환불 완료로 상태가 바뀔 때 «상태 : 환불 대기 -> 환불 완료» ②환불 요청으로 티켓에 환불이 연결될 때 «환불 연결 : — -> 환불 #N» ③★ 접수 사유 표시 켬/끔(어느 줄인지 시각·쪽 · 묶음이면 함께 적용) ④묶음 일부 삭제(SQL) — 새 메인에 «묶음 : … -> … / 메인 : #a -> #b», 앞 티켓을 바꾼 티켓에 «앞 티켓 : #a -> #b». SQL 은 cs_tickets_delete_partial.sql(dev 적용 끝 · 운영 먼저). -->
 <!-- v20261208d_new_head_preview -->
 <!-- (2026-12-08 d) 등록 머리 고정 바 — 품목을 고르면 상세와 같은 줄 미리보기 «품목별 주문번호(메인) [카페24 주문서 ↗] / 공급사 / 접수 : 오늘 / 담당자 : 저장될 담당자(기본 = 이 계정)» · 고른 품목이 바뀌면 따라 바뀜(제니). 상세 ② 칩 «이력» → «값 변경 이력»(제니). SQL 없음. -->
 <!-- v20261208c_cafe24_link_in_head -->
@@ -8674,7 +8676,13 @@ async function csTicketsOnRefundDone(refundIds, actor){
   const {error:e2} = await sb.from('cs_ticket_events').insert(linked.map(t=>({
     ticket_id: t.id, side:'시스템', action:'환불완료',
     actor: actor || 'unknown', note:'환불이 완료되었습니다.',
-  })));
+    attachments: [],
+  })).concat(moved ? targets.map(t=>({
+    // ★ 값이 바뀐 것은 «값 변경 이력» 에도(제니 2026-12-08 «수정·업데이트되는 항목은 모두»).
+    ticket_id: t.id, side:'원룸만들기', action:'수정', actor: actor || 'unknown',
+    note:'상태 : 환불 대기 -> 환불 완료\n(환불 관리에서 환불 완료 처리)',
+    stage_after:'refunded', attachments: [],
+  })) : []));
   // 상태는 이미 바뀌었을 수 있다 — 그 사실과 «기록만 빠졌다» 를 함께 말한다.
   csEventFail(e2, moved
     ? '티켓 '+tids.length+'건을 «환불 완료» 로 옮겼지만 이력이 남지 않았습니다.'
@@ -28976,6 +28984,12 @@ async function csRefundFromTicket(t, reasonId, note, actor, canLink){
     //   무엇이 일어났는지 흐리다. 「요청했습니다」가 실제로 한 일이다.
     note: '환불을 요청했습니다 — 환불 #'+rid+' · '+Number(t.refund_amount).toLocaleString()+'원',
   });
+  // ★ 티켓 값(환불 연결)이 바뀐 것도 «값 변경 이력» 에(제니 2026-12-08).
+  const {error:eEv2} = await sb.from('cs_ticket_events').insert({
+    ticket_id: t.id, side:'원룸만들기', action:'수정', actor: actor,
+    note: '환불 연결 : — -> 환불 #'+rid, attachments: [],
+  });
+  csEventFail(eEv2, '환불 #'+rid+' 연결은 됐지만 값 변경 이력이 남지 않았습니다.');
   csEventFail(eEv, '환불 #'+rid+' 로 넘어갔지만 티켓 이력이 남지 않았습니다.');
   return {ok:true, rid};
 }
@@ -32772,6 +32786,22 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
       setT(p=>({...p, intake_event_ids: intakeIds}));
       toast('접수 사유 표시를 저장하지 못했습니다 — 권한이 없는 것 같습니다.','warn');
       return;
+    }
+    // ★ 값 변경 이력에도 남긴다(제니 2026-12-08 «수정·업데이트되는 항목은 모두»).
+    //   어느 줄인지는 그 줄의 시각·쪽으로 적는다(본문은 고객 말이라 옮겨 적지 않는다).
+    //   화면은 다시 읽지 않고 이력 목록에만 붙인다 — load() 는 고치던 칸을 되돌린다.
+    {
+      const src = (events||[]).find(e=>e.id===evId);
+      const on = next.indexOf(evId)>=0;
+      const where = src ? (kstMin(src.created_at).slice(5)+' '+(src.side||'')+' 이력') : '이력 한 줄';
+      const {data:ins, error:eIn} = await sb.from('cs_ticket_events').insert({
+        ticket_id: ticketId, side:'원룸만들기', action:'수정', actor: currentUserEmail,
+        note: '접수 사유 표시 : '+(on ? '켬' : '끔')+' — '+where
+          + (group && group.length>1 ? '\n(묶음 '+group.length+'건에 함께 적용)' : ''),
+        stage_after: t.stage || null, direction_after: t.direction || null, attachments: [],
+      }).select('*');
+      csEventFail(eIn, '접수 사유 표시는 저장됐지만 값 변경 이력이 남지 않았습니다.');
+      if(!eIn && ins && ins.length) setEvents(p=>(p||[]).concat(ins));
     }
     if(done < ids.length){
       toast('이 티켓에는 적용했지만 묶음의 나머지 '+(ids.length-done)+'건에는 적용되지 않았습니다.\n'
