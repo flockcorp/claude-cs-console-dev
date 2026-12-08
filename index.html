@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208b_ticket_detail_tab_names -->
+<!-- (2026-12-08 b) 티켓 상세 ② 제목 «② 이력 — 오래된 것부터» → «② 내용 — 접수 내용과 소통 이력을 남겨주세요.» · 칩 «처리 이력» → «내용» · «🕐» → «이력»(제니). 묶음 삭제 기록은 «시스템» 이력 · 제니 양식(SQL 만 · dev 적용 끝). 동작은 안 바뀜. -->
 <!-- v20261208a_ticket_delete_partial -->
 <!-- (2026-12-08 a) 🗑 묶음 티켓 «일부만» 지우기(제니 12-07 요청 · 12-08 고름: 메인만 지우면 첫 서브 승격 · 하나 남으면 묶음 풀림 · 정산 칸은 그냥 지움). 삭제 확인을 prompt → csDeleteBox(콘솔 안 창 · 묶음 일부를 골랐으면 «고른 건만 / 묶음 전체» 라디오 · 「삭제」 쳐야 [삭제] 켜짐). 지우기는 DB 함수 cs_tickets_delete_partial 한 번(sql/cs_tickets_delete_partial.sql · 다시 잇기·이력 옮기기·앞 티켓 이음 옮기기·기록 한 트랜잭션 · 이력 자물쇠에 «함수 안에서만 ticket_id 옮기기» 갈래). 운영은 SQL 먼저. -->
 <!-- v20261203p_bulk_note_all -->
@@ -33555,13 +33557,12 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
         <CsPaneBar onMouseDown={dragPane('l')}/>
         {/* ── ② 이력 ──────────────────────────────────────────────── */}
         <div style={sticky}>
-          <div style={ptitle}>② 이력 — 오래된 것부터</div>
-          {/* ★ 값 변경 탭은 이름 대신 «시계» 로 둔다. 이름을 나란히 쓰면 두 탭의 무게가
-              같아 보이는데, 이쪽은 늘 보는 것이 아니라 «필요할 때 들춰 보는» 자리다.
-              무슨 탭인지는 마우스를 올리면 말해 준다(변경 이벤트). */}
+          <div style={ptitle}>② 내용 — 접수 내용과 소통 이력을 남겨주세요.</div>
+          {/* ★ 칩 이름 — 제니 12-08: «처리 이력» → «내용», «🕐» → «이력».
+              (예전엔 값 변경 탭을 «시계» 로만 두었다 — 늘 보는 자리가 아니라서.) */}
           <div style={{display:'flex',gap:5,marginBottom:10}}>
-            {[['note','처리 이력','사람이 남긴 기록'],
-              ['edit','🕐','변경 이벤트']].map(([id,label,tip])=>{
+            {[['note','내용','사람이 남긴 기록'],
+              ['edit','이력','변경 이벤트']].map(([id,label,tip])=>{
               const on = evTab===id;
               return (
                 <div key={id} onClick={()=>setEvTab(id)} title={tip}
