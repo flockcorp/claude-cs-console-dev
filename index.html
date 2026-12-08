@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261208a_ticket_delete_partial -->
+<!-- (2026-12-08 a) 🗑 묶음 티켓 «일부만» 지우기(제니 12-07 요청 · 12-08 고름: 메인만 지우면 첫 서브 승격 · 하나 남으면 묶음 풀림 · 정산 칸은 그냥 지움). 삭제 확인을 prompt → csDeleteBox(콘솔 안 창 · 묶음 일부를 골랐으면 «고른 건만 / 묶음 전체» 라디오 · 「삭제」 쳐야 [삭제] 켜짐). 지우기는 DB 함수 cs_tickets_delete_partial 한 번(sql/cs_tickets_delete_partial.sql · 다시 잇기·이력 옮기기·앞 티켓 이음 옮기기·기록 한 트랜잭션 · 이력 자물쇠에 «함수 안에서만 ticket_id 옮기기» 갈래). 운영은 SQL 먼저. -->
 <!-- v20261203p_bulk_note_all -->
 <!-- (2026-12-03 p) 🎫 일괄 [담당자 바꾸기]·[리체크 날짜 바꾸기] 도 이력 창(CsBulkNoteModal)으로(제니). 창 머리 「N건의 담당자 → 제니」·「N건의 리체크 날짜 → 2026-12-06 / 없음」 · 누가·내용 · 적은 내용은 «기록» 줄 + 그 뒤 «담당자/리체크 : -> X (목록에서 N건 함께 바꿈)». csConfirmBox 확인은 이제 안 씀(창이 곧 확인). SQL 없음. ★ dev 전용. -->
 <!-- v20261203o_bulk_stage_note_modal -->
@@ -23277,47 +23279,128 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
     return null;
   }
   // ③ 묻는다 — 펼쳐진 수를 그대로 적는다.
+  // ★★ 12-08 제니 — 묶음 «일부만» 지울 수 있다. 고른 건이 묶음의 일부면 «고른 건만 / 묶음 전체» 를 고른다.
+  //   고른 건만: 메인을 지우면 남은 첫 서브가 새 메인 · 하나만 남으면 묶음이 풀린다 ·
+  //   지운 티켓의 이력은 남은 티켓으로 옮겨진다(DB 함수 cs_tickets_delete_partial 한 트랜잭션).
   const extra = all.filter(t=>want.indexOf(t.id)<0);
   const stageOf = (t)=>(CS_STAGE_LABEL[t.stage]||{}).label || t.stage || '';
   const line = (t)=>'#'+t.id+(t.main_ticket_id?' (서브)':all.length>1?' (메인)':'')+' · '
     +(t.orderer_name||'—')+' · '+String(t.product_name||'').slice(0,18)+' · '+stageOf(t);
-  const head = want.length+'건을 지웁니다.'
-    + (extra.length ? '\n묶음(메인·서브)으로 이어진 '+extra.length+'건도 함께 지워져 모두 '+all.length+'건입니다.' : '')
-    + '\n되돌릴 수 없습니다.';
-  const typed = prompt(head+'\n\n'+all.slice(0,8).map(line).join('\n')
-    +(all.length>8 ? '\n… 외 '+(all.length-8)+'건' : '')
-    +'\n\n계속하려면 「삭제」 라고 입력하세요.');
-  if(typed===null) return null;
-  if(String(typed).trim()!=='삭제'){
-    toast('「삭제」 라고 입력해야 지워집니다. 지우지 않았습니다.','warn');
+  // 고른 건만 지울 때 묶음마다 무엇이 바뀌나(화면 안내용 — 실제 판단은 DB 함수가 같은 규칙으로)
+  const hints = [];
+  mains.forEach(m=>{
+    const fam = all.filter(t=>t.id===m || t.main_ticket_id===m);
+    const rest = fam.filter(t=>want.indexOf(t.id)<0);
+    if(!rest.length || rest.length===fam.length) return;
+    if(want.indexOf(m)>=0 && rest.length>1) hints.push('#'+rest[0].id+' 이 새 메인이 됩니다.');
+    if(rest.length===1) hints.push('#'+rest[0].id+' 만 남아 묶음이 풀립니다.');
+  });
+  const pickedTxt = all.filter(t=>want.indexOf(t.id)>=0);
+  const choice = await csDeleteBox({
+    head: extra.length
+      ? (want.length===1 ? '#'+want[0]+' 은' : '고른 '+want.length+'건이')+' 묶음(메인·서브)에 들어 있습니다. 어떻게 지울까요?'
+      : want.length+'건을 지웁니다.',
+    options: extra.length ? [
+      {key:'picked', label:(want.length===1 ? '#'+want[0]+' 만' : '고른 '+want.length+'건만')+' 지우기',
+       desc: pickedTxt.slice(0,6).map(line).join('\n')+(pickedTxt.length>6?'\n… 외 '+(pickedTxt.length-6)+'건':'')
+         +'\n남은 '+extra.length+'건은 그대로 둡니다. 지운 티켓의 이력은 남은 티켓으로 옮겨집니다.'
+         +(hints.length?'\n'+hints.join('\n'):'')},
+      {key:'all', label:'묶음 전체 '+all.length+'건 지우기',
+       desc: all.slice(0,8).map(line).join('\n')+(all.length>8?'\n… 외 '+(all.length-8)+'건':'')},
+    ] : null,
+    text: extra.length ? '' : all.slice(0,8).map(line).join('\n')+(all.length>8?'\n… 외 '+(all.length-8)+'건':''),
+  });
+  if(!choice) return null;
+  // ④ 지운다 — DB 함수 하나로(다시 잇기·이력 옮기기·지우기·기록이 한 트랜잭션).
+  const delIds = choice==='all' ? all.map(t=>t.id) : want;
+  const {data:res, error} = await sb.rpc('cs_tickets_delete_partial', {p_ids: delIds, p_from: from||''});
+  if(error){
+    console.error('[티켓 삭제]', error);
+    toast('지우지 못했습니다 — '+(error.message||'알 수 없는 오류'),'warn');
     return null;
   }
-  // ④ 지운다 — 한 문장으로(메인·서브 함께 · main_ticket_id 는 on delete set null 이라 차례 무관).
-  const allIds = all.map(t=>t.id);
-  const {data:hit, error} = await sb.from('cs_tickets').delete().in('id', allIds).select('id');
-  if(sbFail('티켓 삭제', error, {write:true})) return null;
-  const doneIds = (hit||[]).map(r=>r.id);
+  const doneIds = ((res||{}).deleted)||[];
   if(!doneIds.length){
-    toast('한 건도 지워지지 않았습니다 — 티켓을 지울 권한이 없는 것 같습니다.\n'
-        + '관리자에게 알려 주세요.','warn');
-    return {done:0, total:allIds.length};
+    toast('한 건도 지워지지 않았습니다 — 목록을 새로고침해 확인해 주세요.','warn');
+    return {done:0, total:delIds.length};
   }
-  if(doneIds.length < allIds.length){
-    toast('지우려던 '+allIds.length+'건 가운데 '+doneIds.length+'건만 지워졌습니다.\n'
-        + '나머지 '+(allIds.length-doneIds.length)+'건은 권한에 막혔을 수 있습니다 — 목록에서 확인해 주세요.','warn');
-  }
-  // ⑤ 기록 — 번호·품목번호·상태만(고객 이름 없음).
-  const tail = doneIds.length===1 ? '('+(from||'')+' 지움)' : '('+(from||'')+' '+doneIds.length+'건 함께 지움)';
-  const evs = doneIds.map(id=>{
-    const t = all.find(x=>x.id===id) || {};
-    return {ticket_id:id, side:'원룸만들기', action:'기록', actor:currentUserEmail,
-      note:'티켓 삭제 — #'+id+(t.main_ticket_id?' (서브)':'')+' · '+(t.order_item_code||'주문 없음')
-          +' · '+stageOf(t)+'\n'+tail};
+  const promoted = (((res||{}).groups)||[]).filter(g=>g.new_main && g.new_main!==g.main).map(g=>'#'+g.new_main);
+  toast(doneIds.length+'건을 지웠습니다.'+(promoted.length ? '\n'+promoted.join(' · ')+' 이 새 메인이 되었습니다.' : ''),'ok');
+  return {done:doneIds.length, total:delIds.length, groups:(res||{}).groups||[]};
+}
+
+// ── 티켓 지우기 확인 창(12-08) ──────────────────────────────────────────────
+//   csConfirmBox 와 같은 옷 · 고를 것이 있으면 라디오 · 「삭제」 를 쳐야 [삭제] 가 켜진다.
+//   돌려주는 값: null(취소) · 'picked' · 'all'(고를 것이 없으면 'all').
+function csDeleteBox({head, options, text}){
+  return new Promise(resolve=>{
+    const wrap = document.createElement('div');
+    wrap.setAttribute('data-cs-delete','1');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+    const box = document.createElement('div');
+    box.style.cssText = 'width:min(600px,94vw);max-height:86vh;display:flex;flex-direction:column;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);font-family:inherit';
+    const body = document.createElement('div');
+    body.style.cssText = 'padding:20px 22px 8px;overflow-y:auto;min-height:0';
+    const a = document.createElement('div');
+    a.style.cssText = 'margin-bottom:14px;padding:11px 13px;border-radius:8px;border:1px solid var(--red);background:rgba(214,69,69,.12);color:var(--red-ink);font-size:13px;font-weight:700;line-height:1.6;white-space:pre-wrap;word-break:break-word';
+    a.textContent = '🗑 '+head+'\n되돌릴 수 없습니다.';
+    body.appendChild(a);
+    let pick = options ? options[0].key : 'all';
+    if(options){
+      const opts = [];
+      options.forEach(o=>{
+        const lab = document.createElement('label');
+        lab.setAttribute('data-cs-delete-opt', o.key);
+        lab.style.cssText = 'display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin-bottom:8px;border-radius:8px;cursor:pointer;border:1px solid var(--border)';
+        const r = document.createElement('input'); r.type='radio'; r.name='cs-del-pick'; r.checked = o.key===pick;
+        r.style.cssText = 'margin-top:3px;flex:none';
+        const tx = document.createElement('div'); tx.style.cssText = 'min-width:0';
+        const t1 = document.createElement('div'); t1.style.cssText='font-size:13px;font-weight:700;margin-bottom:4px'; t1.textContent = o.label;
+        const t2 = document.createElement('div'); t2.style.cssText='font-size:12px;line-height:1.65;color:var(--sub);white-space:pre-wrap;word-break:break-word'; t2.textContent = o.desc||'';
+        tx.appendChild(t1); tx.appendChild(t2); lab.appendChild(r); lab.appendChild(tx);
+        const paint = ()=>opts.forEach(x=>{ x.lab.style.borderColor = x.key===pick ? 'var(--red)' : 'var(--border)'; x.r.checked = x.key===pick; });
+        r.onchange = ()=>{ pick = o.key; paint(); };
+        opts.push({key:o.key, lab, r, paint});
+        body.appendChild(lab);
+      });
+      opts[0].paint();
+    }
+    if(text){
+      const t = document.createElement('div');
+      t.style.cssText = 'font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word';
+      t.textContent = text;
+      body.appendChild(t);
+    }
+    const q = document.createElement('div');
+    q.style.cssText = 'margin-top:14px;font-size:12.5px;color:var(--sub)';
+    q.textContent = '계속하려면 「삭제」 라고 입력하세요.';
+    const inp = document.createElement('input');
+    inp.setAttribute('data-cs-delete-input','1');
+    inp.style.cssText = 'margin-top:6px;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-family:inherit';
+    body.appendChild(q); body.appendChild(inp);
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;padding:12px 22px 18px';
+    const bNo = document.createElement('button'); bNo.type='button'; bNo.textContent='취소';
+    bNo.style.cssText = 'padding:8px 18px;border-radius:7px;font-size:12.5px;font-family:inherit;cursor:pointer;font-weight:600;background:transparent;color:var(--sub);border:1px solid var(--border-strong,var(--border))';
+    const bOk = document.createElement('button'); bOk.type='button'; bOk.textContent='삭제';
+    bOk.setAttribute('data-cs-delete-ok','1');
+    const okPaint = ()=>{ const on = inp.value.trim()==='삭제'; bOk.disabled = !on;
+      bOk.style.cssText = 'padding:8px 18px;border-radius:7px;font-size:12.5px;font-family:inherit;font-weight:600;border:1px solid var(--red);'
+        + (on ? 'background:var(--red);color:#fff;cursor:pointer' : 'background:transparent;color:var(--red-ink);opacity:.45;cursor:not-allowed'); };
+    okPaint(); inp.oninput = okPaint;
+    bar.appendChild(bNo); bar.appendChild(bOk);
+    box.appendChild(body); box.appendChild(bar); wrap.appendChild(box);
+    const done = (v)=>{ document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+    const onKey = (e)=>{
+      if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(null); }
+      else if(e.key==='Enter' && !bOk.disabled){ e.preventDefault(); e.stopPropagation(); done(pick); }
+    };
+    bNo.onclick = ()=>done(null); bOk.onclick = ()=>{ if(!bOk.disabled) done(pick); };
+    wrap.addEventListener('mousedown', e=>{ if(e.target===wrap) done(null); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+    try{ inp.focus(); }catch(_e){}
   });
-  const {error:e2} = await sb.from('cs_ticket_events').insert(evs);
-  csEventFail(e2, '티켓은 지워졌지만 지운 기록이 남지 않았습니다.');
-  if(doneIds.length === allIds.length) toast(doneIds.length+'건을 지웠습니다.','ok');
-  return {done:doneIds.length, total:allIds.length};
 }
 
 // ★ 티켓 목록 필터의 «빈 값» — App 이 처음 값으로도 쓴다(2026-11-10).
@@ -33156,7 +33239,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
         <div style={{flex:1}}></div>
         {/* ★ [🗑 삭제] — 권한(CS 설정 › 삭제 권한)이 있을 때만(제니 2026-11-06). 오른쪽 묶음의 맨 왼쪽 —
             나가는 길([목록으로])·만드는 길([+ 티켓 등록])과 떨어뜨려 손이 미끄러져 닿지 않게.
-            테두리만 · 붉은 글자. 묶음(메인·서브)은 통째로 — 묻는 창에 수가 적힌다(csDeleteTickets). */}
+            테두리만 · 붉은 글자. 묶음이면 «이 티켓만 / 묶음 전체» 를 고른다(12-08 · csDeleteTickets). */}
         {canDelete && (
           <button disabled={busy}
             onClick={async ()=>{
@@ -33168,7 +33251,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               leaveDone();   // 지웠다 — 적던 글은 티켓과 함께 사라진 것이라 묻지 않는다
               onBack();
             }}
-            title="이 티켓을 지웁니다 — 묶음(메인·서브)은 함께 · 되돌릴 수 없습니다"
+            title="이 티켓을 지웁니다 — 묶음이면 «이 티켓만 / 묶음 전체» 를 고릅니다 · 되돌릴 수 없습니다"
             style={{padding:'6px 13px',marginRight:8,background:'transparent',
               border:'1px solid rgba(248,113,113,.55)',borderRadius:7,color:'var(--red-ink)',
               fontSize:12,fontWeight:600,cursor:busy?'default':'pointer',fontFamily:'inherit'}}>🗑 삭제</button>
