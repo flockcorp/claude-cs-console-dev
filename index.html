@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261209a_merge_keep_group_main -->
+<!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
 <!-- (2026-12-08 m) ① 🔗 독립 티켓 나중에 묶기(제니): 상세 ① 맨 위에 «같은 주문 · 같은 공급사(카페24 공급사 코드) · 품목번호가 다른 따로 만든 티켓 N건 [묶기]» → 창(묶을 것 체크 · 메인 자동 = 본품 → 품목번호 낮은 것 · 바꿀 수 있음 · 바뀌는 값 미리보기) → DB 함수 cs_tickets_group_merge(한 트랜잭션 · 유형·방향·담당자·리체크 메인으로 · 상태는 완료·종결이면 그대로 · ★접수 사유 합침 · 값 변경 이력 + 메인에 시스템 기록). 이미 있는 묶음 + 독립 티켓도 됨 · 묶음끼리는 안 됨. ★ 운영은 SQL 먼저(sql/cs_tickets_group_merge.sql). ② ⚡ 티켓 목록 반영 빠르게(제니): 돌아오면/내 저장 뒤 «바뀐 것만»(updated_at ≥ 사본 최근) 먼저 받아 곧바로 갈아 끼우고 전체 읽기는 뒤에 · 티켓·사진 이력 동시에 받기 · 읽는 중 온 저장을 버리던 것 고침. ③ 💡 정산 제안 배송료: 카페24 «지역별 추가 배송비» 칸(return_regional_surcharge)으로 차감한 반품 배송비도 더한다(운영 #1307 0원 → 6,000원) · 엣지 함수 settle-claim-lookup(dev 배포 끝 · 운영 배포는 «올려» 때). -->
 <!-- v20261208l_contacts_bookmark -->
@@ -23577,10 +23579,12 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
 }
 
 // ── 독립 티켓을 묶음으로 묶기(2026-12-08 제니) ─────────────────────────────────
-//   메인 자동 = 등록 때와 같은 규칙(«본품» 옵션 → 없으면 품목번호가 가장 낮은 것) · 창에서 바꿀 수 있다.
+//   메인 자동 = 이미 묶음이 있으면 그 묶음의 메인 그대로(2026-12-09 제니) ·
+//   독립끼리면 등록 때와 같은 규칙(«본품» 옵션 → 없으면 품목번호가 가장 낮은 것) · 창에서 바꿀 수 있다.
 //   값은 메인으로 맞춘다(유형·방향·담당자·리체크 · 상태는 둘 중 하나라도 완료·종결이면 그대로) — DB 함수와 같은 규칙.
 const CS_MERGE_LOCKED = ['refunded','settlement','closed','withdrawn'];
-function csMergeAutoMain(rows){
+function csMergeAutoMain(rows, oldMainId){
+  if(oldMainId && rows.some(r=>r.id===oldMainId)) return oldMainId;
   const s = rows.slice().sort((a,b)=>String(a.order_item_code||'').localeCompare(String(b.order_item_code||''))||a.id-b.id);
   return (s.find(r=>String(r.option_name||'').indexOf('본품')>=0) || s[0] || {}).id;
 }
@@ -23619,7 +23623,7 @@ function csMergeNotes(rows, mainId, oldMainId){
 function csMergeBox({rows, fixed, oldMainId}){
   return new Promise(resolve=>{
     let picked = rows.map(r=>r.id);
-    let main = csMergeAutoMain(rows);
+    let main = csMergeAutoMain(rows, oldMainId);
     const autoMain = main;
     const wrap = document.createElement('div');
     wrap.setAttribute('data-cs-merge','1');
@@ -23661,7 +23665,7 @@ function csMergeBox({rows, fixed, oldMainId}){
         const c1 = document.createElement('input'); c1.type='checkbox'; c1.checked = on; c1.disabled = isFixed;
         c1.title = isFixed ? '지금 묶음에 든 티켓이라 뺄 수 없습니다' : '';
         c1.onchange = ()=>{ picked = c1.checked ? picked.concat([r.id]) : picked.filter(x=>x!==r.id);
-          if(picked.indexOf(main)<0){ const p = rows.filter(x=>picked.indexOf(x.id)>=0); main = csMergeAutoMain(p); }
+          if(picked.indexOf(main)<0){ const p = rows.filter(x=>picked.indexOf(x.id)>=0); main = csMergeAutoMain(p, oldMainId); }
           paint(); };
         const c2 = document.createElement('input'); c2.type='radio'; c2.name='cs-merge-main'; c2.checked = r.id===main; c2.disabled = !on;
         c2.onchange = ()=>{ main = r.id; paint(); };
