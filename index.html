@@ -42383,10 +42383,9 @@ const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
   {ver:'v20261210a', at:'2026-12-10T21:00:00+09:00', title:'[공지 사항] 메뉴가 생겼어요',
-   body:'왼쪽 메뉴에 [공지 사항]이 생겼어요.\n콘솔이 바뀌면 여기에 쉬운 말로 알려 드릴게요.\n\n'
-      + '· 안 읽은 공지가 있으면 접속할 때 창으로 한 번 보여 드리고, 왼쪽 아래 종(🔔)에도 표시돼요.\n'
-      + '· 콘솔을 새로 열면 늘 [대시보드]부터 보여요.\n'
-      + '  (새로고침(F5)은 보던 탭 그대로예요.)'},
+   body:'왼쪽 메뉴에 **[공지 사항]**이 생겼어요.\n콘솔이 바뀌면 여기에 쉬운 말로 알려 드릴게요.\n\n'
+      + '• 안 읽은 공지가 있으면 접속할 때 창으로 한 번 보여 드리고, 왼쪽 아래 종(🔔)에도 표시돼요.\n'
+      + '• 콘솔을 새로 열면 늘 [대시보드]부터 보여요. (새로고침(F5)은 보던 탭 그대로예요.)'},
 ];
 function csNoticeAuthor(email){
   const e = String(email||'').toLowerCase();
@@ -42458,8 +42457,143 @@ function CsNoticeHead({n}){
     </div>
   );
 }
+// ★ 공지 본문 꾸밈(제니 2026-12-11 «볼드·넘버링·특수문자») — 저장은 글자 그대로, 보일 때만 꾸민다.
+//   **굵게** · 줄 앞 «1. »=번호 · 줄 앞 «• »(또는 «· »·«- »)=글머리(둘째 줄부터 들여쓰기). 특수문자는 글자 자체로 들어간다.
+//   표·칸을 안 바꾸므로 DB·백업 마스킹(scrub_text)은 그대로다.
+const CS_NOTICE_LIST_RE = /^(\s*)(\d{1,2}\.|[•·\-])\s+(.*)$/;
+function csNoticeInline(s){
+  const out=[]; const re=/\*\*([^*\n]+?)\*\*/g; let last=0, m, i=0;
+  while((m=re.exec(s))){ if(m.index>last) out.push(s.slice(last,m.index)); out.push(<b key={i++} style={{fontWeight:700}}>{m[1]}</b>); last=re.lastIndex; }
+  if(last<s.length) out.push(s.slice(last));
+  return out;
+}
 function CsNoticeBody({text}){
-  return <div style={{fontSize:13,lineHeight:1.75,color:'var(--text)',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{text}</div>;
+  const lines = String(text||'').split('\n');
+  return (
+    <div style={{fontSize:13,lineHeight:1.75,color:'var(--text)',wordBreak:'break-word'}}>
+      {lines.map((ln,i)=>{
+        const m = ln.match(CS_NOTICE_LIST_RE);
+        if(m){
+          const num = /\d/.test(m[2]);
+          return (
+            <div key={i} style={{display:'flex',paddingLeft:m[1].length*7}}>
+              <span style={{flex:'0 0 auto',minWidth:num?22:14,paddingRight:4,textAlign:num?'right':'left',
+                fontWeight:num?600:400,fontVariantNumeric:'tabular-nums'}}>{num?m[2]:'•'}</span>
+              <span style={{flex:1,minWidth:0,whiteSpace:'pre-wrap',paddingLeft:num?3:0}}>{csNoticeInline(m[3])}</span>
+            </div>
+          );
+        }
+        return <div key={i} style={{whiteSpace:'pre-wrap',minHeight:'1.75em'}}>{csNoticeInline(ln)}</div>;
+      })}
+    </div>
+  );
+}
+
+const CS_NOTICE_CHARS = [
+  ['기호',     '※ ★ ☆ ● ○ ◆ ◇ ■ □ ▶ ▷ ▲ △ ▼ ▽ ✔ ✓ ✕ · …'],
+  ['화살표',   '→ ← ↑ ↓ ⇒ ⇔ ↔ ➜'],
+  ['번호·괄호','① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ 「 」 『 』 【 】 《 》 〈 〉'],
+  ['단위',     '₩ % ℃ ㎝ ㎜ ㎏ ㎡ × ~'],
+  ['이모지',   '📢 📌 ✅ ❌ ⚠️ 💡 🔔 🔴 🟡 🟢 🎉 🙏'],
+];
+// 공지 쓰기 칸 — 도구 막대(굵게·번호·글머리·특수문자) + 미리보기.
+//   단추는 mousedown 에서 막아 글 칸의 선택(드래그한 글자)이 풀리지 않게 한다.
+function CsNoticeEditor({value, onChange, field}){
+  const ta = useRef(null);
+  const popRef = useRef(null);
+  const [chars,setChars] = useState(false);
+  useEffect(()=>{
+    if(!chars) return;
+    const h = (e)=>{ if(popRef.current && !popRef.current.contains(e.target)) setChars(false); };
+    const k = (e)=>{ if(e.key==='Escape') setChars(false); };
+    document.addEventListener('mousedown',h); document.addEventListener('keydown',k);
+    return ()=>{ document.removeEventListener('mousedown',h); document.removeEventListener('keydown',k); };
+  },[chars]);
+  const apply = (v,s,e)=>{ onChange(v); requestAnimationFrame(()=>{ const t=ta.current; if(!t) return; t.focus(); try{ t.setSelectionRange(s,e); }catch(_e){} }); };
+  const cur = ()=>{ const t=ta.current; return {v:t.value, s:t.selectionStart, e:t.selectionEnd}; };
+  const bold = ()=>{
+    const {v,s,e} = cur(); const mid = v.slice(s,e);
+    if(s>=2 && v.slice(s-2,s)==='**' && v.slice(e,e+2)==='**'){ apply(v.slice(0,s-2)+mid+v.slice(e+2), s-2, e-2); return; }  // 이미 굵게 → 풂
+    if(mid.length>=4 && mid.startsWith('**') && mid.endsWith('**')){ const inn=mid.slice(2,-2); apply(v.slice(0,s)+inn+v.slice(e), s, s+inn.length); return; }
+    if(mid.includes('\n')){   // 여러 줄 → 줄마다(번호·글머리 앞머리는 밖에 둔다)
+      const out = mid.split('\n').map(l=>{ if(!l.trim()) return l;
+        const p = (l.match(/^\s*(?:(?:\d{1,2}\.|[•·\-])\s+)?/)||[''])[0]; return p+'**'+l.slice(p.length)+'**'; }).join('\n');
+      apply(v.slice(0,s)+out+v.slice(e), s, s+out.length); return;
+    }
+    apply(v.slice(0,s)+'**'+mid+'**'+v.slice(e), s+2, e+2);
+  };
+  const list = (kind)=>{
+    const {v,s,e} = cur();
+    const ls = v.lastIndexOf('\n', s-1)+1;
+    let le = v.indexOf('\n', (e>s && v[e-1]==='\n') ? e-1 : e); if(le<0) le = v.length;
+    const block = v.slice(ls,le).split('\n');
+    const mine = kind==='num' ? /^\s*\d{1,2}\.\s+/ : /^\s*[•·\-]\s+/;
+    const strip = /^\s*(?:\d{1,2}\.|[•·\-])\s+/;
+    const filled = block.filter(l=>l.trim());
+    const off = filled.length>0 && filled.every(l=>mine.test(l));   // 모두 이미 그 모양 → 끈다
+    let n = 0;
+    const out = block.map(l=>{ if(!l.trim()) return l; const body=l.replace(strip,''); if(off) return body; n++; return (kind==='num' ? n+'. ' : '• ')+body; }).join('\n');
+    apply(v.slice(0,ls)+out+v.slice(le), ls, ls+out.length);
+  };
+  const insert = (c)=>{ const {v,s,e} = cur(); apply(v.slice(0,s)+c+v.slice(e), s+c.length, s+c.length); };
+  const onKey = (ev)=>{
+    if((ev.ctrlKey||ev.metaKey) && (ev.key==='b'||ev.key==='B')){ ev.preventDefault(); bold(); return; }
+    if(ev.key!=='Enter' || ev.shiftKey || ev.ctrlKey || ev.key==='Process' || (ev.nativeEvent && ev.nativeEvent.isComposing)) return;
+    const {v,s,e} = cur(); if(s!==e) return;
+    const ls = v.lastIndexOf('\n', s-1)+1;
+    const m = v.slice(ls,s).match(CS_NOTICE_LIST_RE); if(!m) return;
+    ev.preventDefault();
+    if(!m[3].trim()){ apply(v.slice(0,ls)+v.slice(s), ls, ls); return; }   // 빈 항목에서 Enter = 목록 끝
+    const pre = /\d/.test(m[2]) ? m[1]+(parseInt(m[2],10)+1)+'. ' : m[1]+m[2]+' ';
+    const ins = '\n'+pre; apply(v.slice(0,s)+ins+v.slice(s), s+ins.length, s+ins.length);
+  };
+  const tb = {height:28,minWidth:30,padding:'0 9px',borderRadius:6,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',
+    display:'inline-flex',alignItems:'center',justifyContent:'center',gap:4,lineHeight:1,
+    background:CS_WRITE.field,border:'1px solid '+CS_WRITE.fieldBd,color:CS_WRITE.text};
+  const keep = (fn)=>({onMouseDown:e=>e.preventDefault(), onClick:fn});
+  return (
+    <div>
+      <div data-notice-toolbar style={{display:'flex',alignItems:'center',gap:4,marginBottom:6,flexWrap:'wrap'}}>
+        <button type="button" data-notice-tb="bold" title="굵게 (Ctrl+B) — 글자를 고르고 누르세요" {...keep(bold)} style={{...tb,fontWeight:800}}>B</button>
+        <button type="button" data-notice-tb="num" title="번호 매기기 — 고른 줄마다 1. 2. 3. (다시 누르면 뺌)" {...keep(()=>list('num'))} style={{...tb,fontWeight:600}}>1.</button>
+        <button type="button" data-notice-tb="bullet" title="글머리 기호 — 고른 줄마다 • (다시 누르면 뺌)" {...keep(()=>list('bullet'))} style={tb}>•</button>
+        <span ref={popRef} style={{position:'relative',display:'inline-flex'}}>
+          <button type="button" data-notice-tb="chars" title="특수문자 넣기" {...keep(()=>setChars(o=>!o))}
+            style={{...tb,...(chars?{borderColor:'var(--primary)'}:{})}}>※ 특수문자 ▾</button>
+          {chars && (
+            <div data-notice-chars style={{position:'absolute',top:'calc(100% + 4px)',left:0,zIndex:60,width:330,
+                background:CS_WRITE.field,border:'1px solid '+CS_WRITE.bd,borderRadius:8,padding:'8px 10px'}}>
+              {CS_NOTICE_CHARS.map(([lab,s])=>(
+                <div key={lab} style={{marginBottom:6}}>
+                  <div style={{fontSize:10.5,color:CS_WRITE.sub,marginBottom:3}}>{lab}</div>
+                  <div style={{display:'flex',flexWrap:'wrap',gap:2}}>
+                    {s.split(' ').map(c=>(
+                      <button type="button" key={c} data-notice-char={c} {...keep(()=>insert(c))}
+                        style={{width:28,height:28,border:'1px solid transparent',borderRadius:5,background:'transparent',
+                          color:CS_WRITE.text,fontSize:14,cursor:'pointer',fontFamily:'inherit',padding:0,lineHeight:1}}
+                        onMouseEnter={e=>{ e.currentTarget.style.background=CS_WRITE.bg; e.currentTarget.style.borderColor=CS_WRITE.fieldBd; }}
+                        onMouseLeave={e=>{ e.currentTarget.style.background='transparent'; e.currentTarget.style.borderColor='transparent'; }}>{c}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </span>
+        <span style={{fontSize:11,color:CS_WRITE.sub,marginLeft:6}}>글자를 고르고 B · 줄 앞 «1. » «• » 는 Enter 로 이어집니다</span>
+      </div>
+      <textarea ref={ta} value={value} onChange={e=>onChange(e.target.value)} onKeyDown={onKey} rows={8} placeholder="내용"
+        data-notice-body style={{...field,resize:'vertical',lineHeight:1.7,minHeight:140}}/>
+      {String(value||'').trim() && (
+        <div data-notice-preview style={{marginTop:8}}>
+          <div style={{fontSize:11,color:CS_WRITE.sub,marginBottom:4}}>미리보기 — 올리면 이렇게 보입니다</div>
+          <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8,padding:'10px 14px'}}>
+            <CsNoticeBody text={value}/>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // 접속 때 «안 읽은 공지» 창 — 이 브라우저 창에서 한 번 보인 공지는 다시 띄우지 않는다(sessionStorage).
@@ -42571,8 +42705,7 @@ function NoticesPage({notices, role}){
           <div style={{fontSize:12,fontWeight:700,color:CS_WRITE.text,marginBottom:8}}>{edit.id?'공지 고치기':'새 공지'}</div>
           <input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})} placeholder="제목" maxLength={200}
             data-notice-title style={{...field,marginBottom:8,fontWeight:600}}/>
-          <textarea value={edit.body} onChange={e=>setEdit({...edit,body:e.target.value})} rows={8} placeholder="내용"
-            data-notice-body style={{...field,resize:'vertical',lineHeight:1.7,minHeight:140}}/>
+          <CsNoticeEditor value={edit.body} onChange={b=>setEdit(ed=>({...ed,body:b}))} field={field}/>
           <div style={{display:'flex',alignItems:'center',gap:10,marginTop:10}}>
             <label style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12,color:CS_WRITE.text,cursor:'pointer'}}>
               <input type="checkbox" checked={!!edit.pinned} onChange={e=>setEdit({...edit,pinned:e.target.checked})}/> 맨 위에 고정</label>
