@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211f_stats_xlsx_cross_color -->
+<!-- v20261211g_stats_lead_hints -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -22957,6 +22957,20 @@ const CS_STAT_DIR_COLOR = {
   '정산 반영':'#D6A100','취소':'#8B8D98','A/S':'#00A2C7','문의':'#12A594','(미정)':'#C4C7D0',
 };
 const CS_STAT_NONE = '(미정)';
+// 처리 시간 머리글 「?」 풍선(제니 2026-12-11 «어떻게 보는지 설명») — 공급사별 처리 시간·담당자별 표가 같이 쓴다
+const CS_STAT_LEAD_HINT = {
+  avg: '접수(티켓 등록)부터 종결까지 걸린 시간의 평균입니다.\n\n'
+     + '• 지금 «종결» 상태인 티켓만 셉니다 — 철회·진행 중은 빠집니다.\n'
+     + '• 밤·주말도 포함한 달력 시간입니다.\n'
+     + '• 유난히 오래 걸린 건이 몇 개 있으면 평균이 크게 올라갑니다. 중앙값과 같이 보세요.',
+  median: '처리 시간을 짧은 순으로 줄 세웠을 때 «가운데» 값입니다(건수가 짝수면 가운데 두 값의 평균).\n\n'
+     + '• «보통 이 정도 걸린다» 를 볼 때 씁니다.\n'
+     + '• 평균보다 많이 작으면, 대부분은 빨리 끝나는데 몇 건이 오래 끌었다는 뜻입니다.\n'
+     + '• 평균과 비슷하면 대부분이 고르게 그 정도 걸린 것입니다.',
+  longest: '종결된 티켓 중 처리 시간이 가장 길었던 «한 건» 입니다.\n\n'
+     + '• 평균·중앙값보다 훨씬 길면 그 한 건을 따로 확인해 보세요.\n'
+     + '• 아직 진행 중인 오래된 건은 들어가지 않습니다 — 그런 건은 «진행 중» 수로 보세요.',
+};
 // KST 날짜 «YYYY-MM-DD» — toISOString 은 UTC 라 새벽 9시 전 건이 전날로 간다.
 function csStatDay(v){
   return new Date(new Date(v).getTime() + 9*3600*1000).toISOString().slice(0,10);
@@ -23685,7 +23699,7 @@ function CsStatsPage(){
               <span style={{display:'inline-flex',alignItems:'center',gap:4}}>
                 {l}{leadSort.key===k ? (leadSort.dir<0 ? ' ▼' : ' ▲') : ''}
                 {/* ★ 「?」를 눌러도 정렬이 바뀌지 않게 클릭을 여기서 멈춘다 */}
-                {hint && <span onClick={e=>e.stopPropagation()} style={{fontWeight:400}}><CsHint>{hint}</CsHint></span>}
+                {hint && <span onClick={e=>e.stopPropagation()} style={{fontWeight:400}}><CsHint width={300}><span style={{whiteSpace:'pre-line'}}>{hint}</span></CsHint></span>}
               </span></th>
           );
           return (
@@ -23697,8 +23711,8 @@ function CsStatsPage(){
                   <thead><tr>
                     {head('label','공급사',true)}{head('count','접수')}{head('closed','종결')}
                     {head('open','진행 중')}{head('withdrawn','철회')}
-                    {head('avg','평균 처리 시간',false,<>접수부터 종결까지의 처리 시간<br/>(철회는 제외)</>)}
-                    {head('median','중앙값')}{head('longest','가장 오래')}
+                    {head('avg','평균 처리 시간',false,CS_STAT_LEAD_HINT.avg)}
+                    {head('median','중앙값',false,CS_STAT_LEAD_HINT.median)}{head('longest','가장 오래',false,CS_STAT_LEAD_HINT.longest)}
                   </tr></thead>
                   <tbody>
                     {shown.map(r=>(
@@ -23736,7 +23750,11 @@ function CsStatsPage(){
             <table style={{borderCollapse:'collapse',width:'100%'}}>
               <thead><tr>
                 <th style={{...th,textAlign:'left'}}>담당자</th><th style={th}>접수</th><th style={th}>종결</th>
-                <th style={th}>진행 중</th><th style={th}>철회</th><th style={th}>평균 처리 시간</th><th style={th}>중앙값</th>
+                <th style={th}>진행 중</th><th style={th}>철회</th>
+                {[['평균 처리 시간','avg'],['중앙값','median']].map(([l,k])=>(
+                  <th key={k} style={th}><span style={{display:'inline-flex',alignItems:'center',gap:4}}>{l}
+                    <span style={{fontWeight:400}}><CsHint width={300}><span style={{whiteSpace:'pre-line'}}>{CS_STAT_LEAD_HINT[k]}</span></CsHint></span></span></th>
+                ))}
               </tr></thead>
               <tbody>
                 {whoRows.map(w=>(
