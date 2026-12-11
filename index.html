@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211d_stats_xlsx -->
+<!-- v20261211e_stats_xlsx_note -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -42647,6 +42647,12 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
 const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
+  {ver:'v20261211d', at:'2026-12-11T17:00:00+09:00', title:'CS 통계를 엑셀로 내려받을 수 있어요',
+   body:'**CS 관리 › 통계** 오른쪽 위 **[📥 엑셀 다운로드]** 를 누르면, 지금 보고 있는 기간·필터 그대로 엑셀 파일이 받아져요.\n\n'
+      + '• **요약** 탭: 주요 숫자 + 접수·종결 추이, 접수 유형, 처리 방향 그래프\n'
+      + '• 추이 · 유형×방향 · 공급사별 · 상품별 · 공급사별 처리 시간 · 담당자별은 각각 한 탭씩 (목록은 전체)\n'
+      + '• 그래프는 엑셀 차트라 눌러서 값을 보거나 색·크기를 바꿀 수 있어요.\n'
+      + '• 처리 시간은 «일» 단위 숫자로 들어가서, 엑셀에서 바로 정렬·평균을 낼 수 있어요.'},
   {ver:'v20261211c', at:'2026-12-11T14:55:00+09:00', title:'[공지 사항] 메뉴가 생겼어요',
    body:'왼쪽 메뉴에 **[공지 사항]**이 생겼어요.\n콘솔이 바뀌면 여기에 쉬운 말로 알려 드릴게요.\n\n'
       + '• 안 읽은 공지가 있으면 접속할 때 창으로 한 번 보여 드리고, 왼쪽 아래 종(🔔)에도 표시돼요.\n'
