@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211i_stats_xlsx_avg_col -->
+<!-- v20261211j_stats_median_first -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -23203,26 +23203,27 @@ function csStatsWorkbook(d){
   const types = CS_TYPES.filter(x=>d.list.some(t=>t.cs_type===x));
   const rankSheet = (name, rank, isProd)=>{
     const head = [H('순위'), ...(isProd ? [H('상품 코드'), H('상품명')] : [H('공급사')]),
-      H('접수'), H('진행 중'), H('종결'), H('철회'), {v:'평균 처리 시간(일)', s:'hY'}, ...types.map(H)];
+      H('접수'), H('진행 중'), H('종결'), H('철회'), {v:'중앙값(일)', s:'hY'}, {v:'평균 처리 시간(일)', s:'hY'}, ...types.map(H)];
     const rows = [head].concat(rank.map((r,i)=>[i+1, ...(isProd ? [r.key.startsWith('(')?'':(d.prodCode[r.key]||''), r.label] : [r.label]),
-      r.count, r.open, r.closed, r.withdrawn, {v:days(r.lead.avg), s:'d1Y'}, ...types.map(x=>r.byType[x]||0)]));
-    const labCol = isProd ? 2 : 1, t0 = labCol+6;
+      r.count, r.open, r.closed, r.withdrawn, {v:days(r.lead.median), s:'d1Y'}, {v:days(r.lead.avg), s:'d1Y'}, ...types.map(x=>r.byType[x]||0)]));
+    const labCol = isProd ? 2 : 1, t0 = labCol+7;   // 유형 열이 시작하는 자리(차트가 가리킨다)
     const top = Math.min(20, rank.length);
-    const sh = {name, cols:[6, ...(isProd?[14,34]:[24]), 8,8,8,8,17, ...types.map(()=>8)], freeze:1, rows};
+    const sh = {name, cols:[6, ...(isProd?[14,34]:[24]), 8,8,8,8,12,17, ...types.map(()=>8)], freeze:1, rows};
     if(top>0) sh.charts = [{kind:'hbarStack', title:name+' 상위 '+top+' · 유형별', sheet:name,
       at:[t0+types.length+1, 0, t0+types.length+12, Math.max(18, 4+Math.round(top*1.3))],
       cat:{col:labCol, r1:2, r2:top+1}, series:types.map((x,k)=>({name:x, col:t0+k, color:CS_STAT_TYPE_COLOR[x]}))}];
     return sh;
   };
   // ⑤ 공급사별 처리 시간(화면 정렬 그대로) ⑥ 담당자별
-  const leadSh = {name:'공급사별 처리 시간', cols:[24,8,8,8,8,17,12,13], freeze:1,
-    rows:[[H('공급사'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)'), H('가장 오래(일)')]]
-      .concat(d.leadSorted.map(r=>[r.label, r.count, r.closed, r.open, r.withdrawn, {v:days(r.lead.avg),s:'bd1'}, D1(r.lead.median), D1(r.longest>=0?r.longest:null)]))};
-  const whoSh = {name:'담당자별', cols:[16,8,8,8,8,17,12], freeze:1,
-    rows:[[H('담당자'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)')]]
-      .concat(d.whoRows.map(w=>[w.name, w.count, w.closed, w.open, w.withdrawn, D1(w.lead.avg), D1(w.lead.median)]))};
+  // 처리 시간 차례 = 중앙값 → 평균 → 가장 오래(제니 12-11 «중앙값이 사실상 봐야 하는 값»)
+  const leadSh = {name:'공급사별 처리 시간', cols:[24,8,8,8,8,12,17,13], freeze:1,
+    rows:[[H('공급사'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('중앙값(일)'), H('평균 처리 시간(일)'), H('가장 오래(일)')]]
+      .concat(d.leadSorted.map(r=>[r.label, r.count, r.closed, r.open, r.withdrawn, {v:days(r.lead.median),s:'bd1'}, D1(r.lead.avg), D1(r.longest>=0?r.longest:null)]))};
+  const whoSh = {name:'담당자별', cols:[16,8,8,8,8,12,17], freeze:1,
+    rows:[[H('담당자'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('중앙값(일)'), H('평균 처리 시간(일)')]]
+      .concat(d.whoRows.map(w=>[w.name, w.count, w.closed, w.open, w.withdrawn, {v:days(w.lead.median),s:'bd1'}, D1(w.lead.avg)]))};
   // ⓪ 요약 — 숫자 표 + 차트(추이는 «추이» 시트를, 도넛은 이 시트의 표를 가리킨다)
-  const sum = {name:'요약', selected:true, grid:false, cols:[18,10,8,3], rows:[], charts:[]};
+  const sum = {name:'요약', selected:true, grid:false, cols:[21,10,8,3], rows:[], charts:[]};
   const R = sum.rows;
   R.push([{v:'CS 통계', s:'t'}]);
   R.push([{v:'기간 '+d.from+' ~ '+d.to+' (접수일 기준 · 추이는 '+unitName+' 단위)', s:'sub'}]);
@@ -23235,8 +23236,8 @@ function csStatsWorkbook(d){
   R.push(['종결 비율', {v:d.list.length ? d.nClosed/d.list.length : null, s:'pct'}]);
   R.push(['진행 중(건)', d.nOpen]);
   R.push(['철회(건)', d.nWithdrawn]);
-  R.push(['평균 처리 시간(일)', {v:days(d.lead.avg), s:'bd1'}]);
-  R.push(['중앙값(일)', D1(d.lead.median)]);
+  R.push(['처리 시간 중앙값(일)', {v:days(d.lead.median), s:'bd1'}]);
+  R.push(['평균 처리 시간(일)', D1(d.lead.avg)]);
   R.push([{v:'처리 시간은 종결 '+d.lead.n+'건 기준(접수 → 종결)', s:'sub'}]);  // 14행
   sum.charts.push({kind:'combo', title:'접수·종결 추이 ('+unitName+')', sheet:'추이', at:[4,5,16,22],
     cat:{col:0, r1:2, r2:d.keys.length+1},
@@ -23266,7 +23267,7 @@ function CsStatsPage(){
   const [allSup,setAllSup]   = useState(false);
   const [allProd,setAllProd] = useState(false);
   // 공급사별 처리 시간 표 — 기본은 «평균이 긴 차례»(오래 걸리는 공급사가 맨 위)
-  const [leadSort,setLeadSort] = useState({key:'avg', dir:-1});
+  const [leadSort,setLeadSort] = useState({key:'median', dir:-1});   // 처음엔 중앙값이 긴 차례(제니 12-11)
   const [allLead,setAllLead]   = useState(false);
   const [xlBusy,setXlBusy]     = useState(false);
   const setFilter =(k,v)=> setF(p=>({...p,[k]: p[k]===v ? '' : v}));   // 같은 것을 또 누르면 푼다
@@ -23479,7 +23480,7 @@ function CsStatsPage(){
                 <span style={{whiteSpace:'nowrap',color:'var(--sub)',fontVariantNumeric:'tabular-nums'}}>
                   <b style={{color:'var(--text)'}}>{r.count}건</b>
                   {r.open>0 && <> · 진행 {r.open}</>}
-                  {' · '}{r.lead.n ? '평균 '+csStatLead(r.lead.avg) : '종결 없음'}
+                  {' · '}{r.lead.n ? '중앙값 '+csStatLead(r.lead.median) : '종결 없음'}
                 </span>
               </div>
               <div style={{display:'flex',height:8,width:(r.count/max*100)+'%',minWidth:4,borderRadius:3,overflow:'hidden'}}>
@@ -23577,8 +23578,9 @@ function CsStatsPage(){
             sub={list.length ? Math.round(nClosed/list.length*100)+'%' : null}/>
           <Kpi label="진행 중" value={nOpen+'건'} color="var(--warn-ink)" sub="종결·철회 전 모든 단계"/>
           <Kpi label="철회" value={nWithdrawn+'건'} color="var(--sub)"/>
-          <Kpi label="평균 처리 시간" value={csStatLead(lead.avg)}
-            sub={lead.n ? `중앙값 ${csStatLead(lead.median)} · 종결 ${lead.n}건 기준` : '종결된 티켓이 없습니다'}/>
+          {/* ★ 제니 12-11 «중앙값이 사실상 봐야 하는 값» — 처리 시간은 어디서나 중앙값 → 평균 → 가장 오래 차례 */}
+          <Kpi label="처리 시간 중앙값" value={csStatLead(lead.median)}
+            sub={lead.n ? `평균 ${csStatLead(lead.avg)} · 종결 ${lead.n}건 기준` : '종결된 티켓이 없습니다'}/>
         </div>
 
         {/* 추이 */}
@@ -23716,8 +23718,8 @@ function CsStatsPage(){
                   <thead><tr>
                     {head('label','공급사',true)}{head('count','접수')}{head('closed','종결')}
                     {head('open','진행 중')}{head('withdrawn','철회')}
-                    {head('avg','평균 처리 시간',false,CS_STAT_LEAD_HINT.avg)}
-                    {head('median','중앙값',false,CS_STAT_LEAD_HINT.median)}{head('longest','가장 오래',false,CS_STAT_LEAD_HINT.longest)}
+                    {head('median','중앙값',false,CS_STAT_LEAD_HINT.median)}
+                    {head('avg','평균 처리 시간',false,CS_STAT_LEAD_HINT.avg)}{head('longest','가장 오래',false,CS_STAT_LEAD_HINT.longest)}
                   </tr></thead>
                   <tbody>
                     {shown.map(r=>(
@@ -23729,8 +23731,8 @@ function CsStatsPage(){
                         <td style={{...td,color:'var(--ok-ink)'}}>{r.closed}</td>
                         <td style={{...td,color:r.open?'var(--warn-ink)':'var(--sub)'}}>{r.open}</td>
                         <td style={{...td,color:'var(--sub)'}}>{r.withdrawn}</td>
-                        <td style={{...td,fontWeight:700}}>{r.lead.n ? csStatLead(r.lead.avg) : <span style={{color:'var(--sub)',fontWeight:400}}>종결 없음</span>}</td>
-                        <td style={{...td,color:'var(--sub)'}}>{csStatLead(r.lead.median)}</td>
+                        <td style={{...td,fontWeight:700}}>{r.lead.n ? csStatLead(r.lead.median) : <span style={{color:'var(--sub)',fontWeight:400}}>종결 없음</span>}</td>
+                        <td style={{...td,color:'var(--sub)'}}>{csStatLead(r.lead.avg)}</td>
                         <td style={{...td,color:'var(--sub)'}}>{r.longest>=0 ? csStatLead(r.longest) : '—'}</td>
                       </tr>
                     ))}
@@ -23756,7 +23758,7 @@ function CsStatsPage(){
               <thead><tr>
                 <th style={{...th,textAlign:'left'}}>담당자</th><th style={th}>접수</th><th style={th}>종결</th>
                 <th style={th}>진행 중</th><th style={th}>철회</th>
-                {[['평균 처리 시간','avg'],['중앙값','median']].map(([l,k])=>(
+                {[['중앙값','median'],['평균 처리 시간','avg']].map(([l,k])=>(
                   <th key={k} style={th}><span style={{display:'inline-flex',alignItems:'center',gap:4}}>{l}
                     <span style={{fontWeight:400}}><CsHint width={300}><span style={{whiteSpace:'pre-line'}}>{CS_STAT_LEAD_HINT[k]}</span></CsHint></span></span></th>
                 ))}
@@ -23769,8 +23771,8 @@ function CsStatsPage(){
                     <td style={{...td,color:'var(--ok-ink)'}}>{w.closed}</td>
                     <td style={{...td,color:w.open?'var(--warn-ink)':'var(--sub)'}}>{w.open}</td>
                     <td style={{...td,color:'var(--sub)'}}>{w.withdrawn}</td>
-                    <td style={td}>{csStatLead(w.lead.avg)}</td>
-                    <td style={{...td,color:'var(--sub)'}}>{csStatLead(w.lead.median)}</td>
+                    <td style={{...td,fontWeight:700}}>{csStatLead(w.lead.median)}</td>
+                    <td style={{...td,color:'var(--sub)'}}>{csStatLead(w.lead.avg)}</td>
                   </tr>
                 ))}
               </tbody>
