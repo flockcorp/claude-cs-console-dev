@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261209a_merge_keep_group_main -->
+<!-- v20261210a_notices_dashboard_home -->
+<!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
 <!-- (2026-12-08 m) ① 🔗 독립 티켓 나중에 묶기(제니): 상세 ① 맨 위에 «같은 주문 · 같은 공급사(카페24 공급사 코드) · 품목번호가 다른 따로 만든 티켓 N건 [묶기]» → 창(묶을 것 체크 · 메인 자동 = 본품 → 품목번호 낮은 것 · 바꿀 수 있음 · 바뀌는 값 미리보기) → DB 함수 cs_tickets_group_merge(한 트랜잭션 · 유형·방향·담당자·리체크 메인으로 · 상태는 완료·종결이면 그대로 · ★접수 사유 합침 · 값 변경 이력 + 메인에 시스템 기록). 이미 있는 묶음 + 독립 티켓도 됨 · 묶음끼리는 안 됨. ★ 운영은 SQL 먼저(sql/cs_tickets_group_merge.sql). ② ⚡ 티켓 목록 반영 빠르게(제니): 돌아오면/내 저장 뒤 «바뀐 것만»(updated_at ≥ 사본 최근) 먼저 받아 곧바로 갈아 끼우고 전체 읽기는 뒤에 · 티켓·사진 이력 동시에 받기 · 읽는 중 온 저장을 버리던 것 고침. ③ 💡 정산 제안 배송료: 카페24 «지역별 추가 배송비» 칸(return_regional_surcharge)으로 차감한 반품 배송비도 더한다(운영 #1307 0원 → 6,000원) · 엣지 함수 settle-claim-lookup(dev 배포 끝 · 운영 배포는 «올려» 때). -->
@@ -40451,6 +40452,8 @@ const CS_MENU_DEFS = [
   {id:'refunds',       label:'환불 관리',        base:['master'], rls:true},
   // ★ 메뉴얼 관리(2026-09-14) — 실무자가 찾아보는 곳이라 기본 전원. 메뉴얼마다 보기 권한은 따로(view_roles).
   {id:'manuals',       label:'메뉴얼 관리',      base:['master','manager','crew'], rls:true},
+  // ★ 공지 사항(2026-12-10) — 모두가 읽는 곳이라 기본 전원. 쓰기는 운영팀만(console_notices RLS).
+  {id:'notices',       label:'공지 사항',        base:['master','manager','crew'], rls:true},
   {id:'costs',        label:'비용 비교 도구',   base:['master']},
   // ★ 발주 분류(2026-10-26) — 물류 담당자가 쓸 메뉴. 코드 기본은 master 만(못 읽었다고 열리면 사고) ·
   //   물류 담당자의 역할 칸을 메뉴 권한에서 체크하면 열린다. DB 에는 설정 한 줄만 쓴다.
@@ -40736,7 +40739,7 @@ const PAGE_LABELS = {
   products:'상품 관리', delays:'배송지연', suppliers:'공급사',
   autoDelivery:'자동발송', refunds:'환불 관리', costs:'비용 비교 도구', agents:'인력 관리',
   csTickets:'CS 관리', csNew:'새 티켓', csTicket:'티켓 상세', csSettings:'CS 설정', csSettle:'정산 관리',
-  csDraft:'공급사 접수 문안', csStats:'CS 통계', manuals:'메뉴얼 관리', msgTemplates:'안내 템플릿',
+  csDraft:'공급사 접수 문안', csStats:'CS 통계', manuals:'메뉴얼 관리', notices:'공지 사항', msgTemplates:'안내 템플릿',
   logistics:'발주 분류',
 };
 
@@ -41701,6 +41704,7 @@ function CsActionRoles({currentUserEmail, card, head, onSaved}){
 //   읽기는 콘솔 계정 전원 — 모두의 사이드바가 이 차례를 따른다.
 // ★ 아래 배열의 차례가 «코드 기본» 이다(2026-10-14 제니 확정 차례 그대로).
 const CS_NAV_BLOCKS = [
+  {id:'notices',      label:'공지 사항'},
   {id:'csMgmt',       label:'CS 관리',        kids:'티켓 목록 · 공급사 접수 · 통계 · 설정'},
   {id:'productMgmt',  label:'상품 관리',      kids:'상품 정보 · 배송지연 관리 · 공급사 관리 · 디지털 상품 발송'},
   {id:'msgTemplates', label:'안내 템플릿'},
@@ -42368,6 +42372,250 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
   );
 }
 
+// ── 공지 사항 (2026-12-10 · 제니 «운영 기능 업데이트를 다른 사용자가 접속 때 공지로 · 직접 등록도») ──
+//   두 갈래를 한 목록으로 보인다:
+//   ① 기능 업데이트 = 아래 CS_RELEASE_NOTES(코드) — 운영에 올라가는 순간 함께 보이고, dev 에서 먼저 문안을 본다.
+//      ★ 올릴 때마다 맨 앞에 한 줄 더한다(쉬운 말 · «올려» 전에 제니가 dev 에서 본다).
+//   ② 직접 쓴 공지 = 표 console_notices(쓰기는 운영팀만 · RLS).
+//   글쓴이는 «[권한] 이름»(제니 · 예 «[운영팀] 제니») — 계정 화면의 이름·권한을 그때그때 읽는다(이름을 바꾸면 지난 공지도).
+//   읽음 = 계정별 console_user_prefs.prefs.noticeSeen {keys} + 이 PC 사본. 최근 CS_NOTICE_DAYS 일 것만 «안 읽음» 으로 센다.
+const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
+const CS_NOTICE_DAYS = 30;
+const CS_RELEASE_NOTES = [
+  {ver:'v20261210a', at:'2026-12-10T21:00:00+09:00', title:'[공지 사항] 메뉴가 생겼어요',
+   body:'왼쪽 메뉴에 [공지 사항]이 생겼어요.\n콘솔이 바뀌면 여기에 쉬운 말로 알려 드릴게요.\n\n'
+      + '· 안 읽은 공지가 있으면 접속할 때 창으로 한 번 보여 드리고, 왼쪽 아래 종(🔔)에도 표시돼요.\n'
+      + '· 콘솔을 새로 열면 늘 [대시보드]부터 보여요.\n'
+      + '  (새로고침(F5)은 보던 탭 그대로예요.)'},
+];
+function csNoticeAuthor(email){
+  const e = String(email||'').toLowerCase();
+  const u = CS_USERS.find(x=>String(x.email).toLowerCase()===e);
+  const name = csShortUser(email);
+  const r = u && ROLE_LABEL[u.role];
+  return r ? '['+r+'] '+name : name;
+}
+function csNoticeItems(rows){
+  const rel = CS_RELEASE_NOTES.map(n=>({key:'r:'+n.ver, kind:'release', title:n.title, body:n.body,
+    pinned:false, at:n.at, by:CS_RELEASE_AUTHOR}));
+  const own = (rows||[]).map(n=>({key:'n:'+n.id, id:n.id, kind:'notice', title:n.title, body:n.body||'',
+    pinned:!!n.pinned, at:n.created_at, by:n.created_by,
+    editedAt:(n.updated_at && n.updated_by) ? n.updated_at : null, editedBy:n.updated_by||null}));
+  return own.concat(rel).sort((a,b)=> (Number(b.pinned)-Number(a.pinned)) || (new Date(b.at)-new Date(a.at)));
+}
+function csNoticeFresh(n){ return (Date.now() - new Date(n.at).getTime()) < CS_NOTICE_DAYS*86400000; }
+// 공지 목록·읽음 — App 이 한 번 들고 화면(NoticesPage)·접속 창·종에 나눠 준다.
+function useCsNotices(email){
+  const [rows,setRows] = useState(null);       // null = 아직 · [] = 없음
+  const [err,setErr] = useState(null);
+  const load = useCallback(async ()=>{
+    if(!email) return;
+    const {data,error} = await sb.from('console_notices')
+      .select('id,title,body,pinned,created_by,created_at,updated_by,updated_at')
+      .order('created_at',{ascending:false}).limit(300);
+    if(error){ console.error('[공지] 읽기 실패:', error); setErr(error.message||String(error)); setRows(r=>r||[]); return; }
+    setErr(null); setRows(data||[]);
+  },[email]);
+  useEffect(()=>{ load(); },[load]);
+  useCsLive(['console_notices'], load);
+  const lsKey = 'cs_notice_seen:'+(email||'');
+  const pref = useCsPrefKey(email, 'noticeSeen');
+  const [seen,setSeen] = useState(()=>{ try{ return JSON.parse(localStorage.getItem(lsKey)||'[]')||[]; }catch(_e){ return []; } });
+  useEffect(()=>{
+    if(!pref.loaded) return;
+    const db = (pref.value && Array.isArray(pref.value.keys)) ? pref.value.keys : [];
+    setSeen(s=>{ const m = Array.from(new Set(s.concat(db))); return m.length===s.length ? s : m; });
+  },[pref.loaded]);
+  const items = useMemo(()=>csNoticeItems(rows), [rows]);
+  const unread = useMemo(()=> rows===null ? [] : items.filter(n=>csNoticeFresh(n) && seen.indexOf(n.key)<0), [items, seen, rows]);
+  const markSeen = useCallback((keys)=>{
+    setSeen(s=>{
+      const add = keys.filter(k=>s.indexOf(k)<0);
+      if(!add.length) return s;
+      // ★ 오래된 열쇠는 버린다(목록에 없는 것) — 끝없이 자라지 않게. 목록을 아직 못 읽었으면 버리지 않는다.
+      const live = new Set(items.map(n=>n.key));
+      const next = s.concat(add).filter(k=> rows===null || live.has(k)).slice(-300);
+      try{ localStorage.setItem(lsKey, JSON.stringify(next)); }catch(_e){}
+      pref.put({keys: next});
+      return next;
+    });
+  },[items, rows, lsKey, pref.put]);
+  return {rows, items, unread, err, load, markSeen, loaded: rows!==null && pref.loaded};
+}
+
+// 공지 한 건(목록·접속 창이 함께 쓴다)
+function CsNoticeHead({n}){
+  return (
+    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:11.5,color:'var(--sub)'}}>
+      <CsAvatar email={n.by} size={20}/>
+      <span data-notice-author style={{fontWeight:600,color:'var(--text)'}}>{csNoticeAuthor(n.by)}</span>
+      <span>{kstMin(n.at)}</span>
+      {n.kind==='release' && <span style={{padding:'1px 7px',borderRadius:10,fontSize:10.5,fontWeight:700,
+        background:'rgba(42,71,141,.12)',color:'var(--accent)',border:'1px solid rgba(42,71,141,.35)'}}>기능 업데이트</span>}
+      {n.pinned && <span style={{padding:'1px 7px',borderRadius:10,fontSize:10.5,fontWeight:700,
+        background:'rgba(246,173,9,.14)',color:'var(--warn-ink)',border:'1px solid rgba(246,173,9,.5)'}}>📌 고정</span>}
+      {n.editedAt && <span title={'고친 사람: '+csNoticeAuthor(n.editedBy)}>· 고침 {kstMin(n.editedAt)}</span>}
+    </div>
+  );
+}
+function CsNoticeBody({text}){
+  return <div style={{fontSize:13,lineHeight:1.75,color:'var(--text)',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{text}</div>;
+}
+
+// 접속 때 «안 읽은 공지» 창 — 이 브라우저 창에서 한 번 보인 공지는 다시 띄우지 않는다(sessionStorage).
+//   [확인] = 모두 읽음. 바깥을 눌러도 닫히지 않는다(못 보고 지나가면 안 되므로) — Esc·[확인]만.
+function CsNoticePopup({list, onDone, onOpenPage}){
+  useEffect(()=>{
+    const onKey = (e)=>{ if(e.key==='Escape' || e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); onDone(); } };
+    document.addEventListener('keydown', onKey, true);
+    return ()=> document.removeEventListener('keydown', onKey, true);
+  });
+  return ReactDOM.createPortal((
+    <div data-notice-popup style={{position:'fixed',inset:0,zIndex:6000,background:'rgba(0,0,0,.45)',display:'flex',
+        alignItems:'center',justifyContent:'center',padding:20}}>
+      <div style={{width:'min(620px,94vw)',maxHeight:'86vh',display:'flex',flexDirection:'column',
+        background:'var(--card)',color:'var(--text)',border:'1px solid var(--border)',borderRadius:12,
+        boxShadow:'0 12px 40px rgba(0,0,0,.35)',fontFamily:'inherit'}}>
+        <div style={{padding:'18px 22px 10px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',gap:8}}>
+          <span style={{fontSize:16,lineHeight:1}}>📢</span>
+          <span style={{fontSize:15,fontWeight:700}}>새 공지 {list.length}건</span>
+        </div>
+        <div style={{padding:'6px 22px',overflowY:'auto',minHeight:0}}>
+          {list.map((n,i)=>(
+            <div key={n.key} style={{padding:'14px 0',borderTop: i ? '1px solid var(--border)' : 'none'}}>
+              <div style={{fontSize:14,fontWeight:700,marginBottom:6}}>{n.title}</div>
+              <div style={{marginBottom:8}}><CsNoticeHead n={n}/></div>
+              <CsNoticeBody text={n.body}/>
+            </div>
+          ))}
+        </div>
+        <div style={{display:'flex',justifyContent:'flex-end',gap:8,padding:'12px 22px 18px',borderTop:'1px solid var(--border)'}}>
+          <button type="button" onClick={onOpenPage}
+            style={{padding:'8px 16px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:600,
+              background:'transparent',color:'var(--sub)',border:'1px solid var(--border-strong,var(--border))'}}>공지 사항 메뉴로</button>
+          <button type="button" data-notice-popup-ok onClick={onDone}
+            style={{padding:'8px 22px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:700,
+              background:'var(--primary)',color:'#fff',border:'1px solid var(--primary)'}}>확인</button>
+        </div>
+      </div>
+    </div>
+  ), document.body);
+}
+
+// [공지 사항] 화면 — 누구나 읽고, 운영팀만 쓰기·고치기·지우기(RLS 와 같은 선).
+function NoticesPage({notices, role}){
+  const canWrite = role==='master';
+  const {items, unread, err, load, markSeen, rows} = notices;
+  const [open,setOpen] = useState({});          // key → 펼침
+  const [edit,setEdit] = useState(null);        // null | {id?, title, body, pinned}
+  const [busy,setBusy] = useState(false);
+  const unreadKeys = new Set(unread.map(n=>n.key));
+  // 화면에 들어오면 처음 셋은 펼쳐 둔다(안 읽은 것 먼저)
+  useEffect(()=>{
+    if(rows===null) return;
+    setOpen(o=> Object.keys(o).length ? o : Object.fromEntries(items.slice(0,3).map(n=>[n.key,true])));
+  },[rows===null]);
+  const toggle = (n)=>{
+    setOpen(o=>({...o,[n.key]:!o[n.key]}));
+    if(unreadKeys.has(n.key)) markSeen([n.key]);
+  };
+  const save = async ()=>{
+    const title = (edit.title||'').trim();
+    if(!title){ toast('제목을 적어 주세요.','error'); return; }
+    setBusy(true);
+    const me = (await sb.auth.getUser()).data.user;
+    const email = me && me.email;
+    let res;
+    if(edit.id){
+      res = await sb.from('console_notices').update({title, body:edit.body||'', pinned:!!edit.pinned,
+        updated_by: email, updated_at: new Date().toISOString()}).eq('id', edit.id).select('id');
+    }else{
+      res = await sb.from('console_notices').insert({title, body:edit.body||'', pinned:!!edit.pinned,
+        created_by: email}).select('id');
+    }
+    setBusy(false);
+    // ★ 쓰기는 «0행» 을 센다 — 권한이 없으면 오류 없이 0행이 온다.
+    if(res.error || !res.data || !res.data.length){
+      toast('공지를 저장하지 못했습니다'+(res.error?': '+res.error.message:' (권한을 확인해 주세요)'),'error'); return;
+    }
+    const key = 'n:'+res.data[0].id;
+    markSeen([key]);                       // 내가 쓴 공지는 «읽음»
+    setEdit(null); setOpen(o=>({...o,[key]:true}));
+    toast(edit.id ? '공지를 고쳤습니다.' : '공지를 올렸습니다.');
+    load();
+  };
+  const remove = async (n)=>{
+    const ok = await csConfirmBox({alert:true, text:'«'+n.title+'» 공지를 지웁니다.\n\n지운 공지는 되살릴 수 없습니다.', ok:'지우기'});
+    if(!ok) return;
+    const {data,error} = await sb.from('console_notices').delete().eq('id', n.id).select('id');
+    if(error || !data || !data.length){ toast('공지를 지우지 못했습니다'+(error?': '+error.message:' (권한을 확인해 주세요)'),'error'); return; }
+    toast('공지를 지웠습니다.'); load();
+  };
+  const field = {width:'100%',boxSizing:'border-box',fontSize:13,padding:'8px 10px',borderRadius:7,fontFamily:'inherit',
+    background:CS_WRITE.field,border:'1px solid '+CS_WRITE.fieldBd,color:CS_WRITE.text,colorScheme:'light'};
+  const sbtn = (primary)=>({padding:'7px 16px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:600,
+    ...(primary ? {background:'var(--primary)',color:'#fff',border:'1px solid var(--primary)'}
+                : {background:'transparent',color:'var(--sub)',border:'1px solid var(--border-strong,var(--border))'})});
+  return (
+    <div data-notices-page style={{padding:'24px 32px'}}><div style={{maxWidth:860}}>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:18,minHeight:32}}>
+        <h2 style={{margin:0,fontSize:20}}>공지 사항</h2>
+        <span style={{fontSize:12,color:'var(--sub)'}}>기능 업데이트 · 운영 공지{canWrite?' · 쓰기는 운영팀만':''}</span>
+        <span style={{flex:1}}/>
+        {unread.length>0 && <button onClick={()=>markSeen(unread.map(n=>n.key))} style={sbtn(false)}>모두 읽음 ({unread.length})</button>}
+        {canWrite && !edit && <button data-notice-new onClick={()=>setEdit({title:'',body:'',pinned:false})} style={sbtn(true)}>+ 공지 쓰기</button>}
+      </div>
+      {err && <div style={{marginBottom:12,fontSize:12,color:'var(--danger,#E11D48)'}}>직접 쓴 공지를 읽지 못했습니다: {err}</div>}
+      {edit && (
+        <div data-notice-edit style={{background:CS_WRITE.bg,border:'1px solid '+CS_WRITE.bd,borderRadius:10,padding:'14px 16px',marginBottom:16}}>
+          <div style={{fontSize:12,fontWeight:700,color:CS_WRITE.text,marginBottom:8}}>{edit.id?'공지 고치기':'새 공지'}</div>
+          <input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})} placeholder="제목" maxLength={200}
+            data-notice-title style={{...field,marginBottom:8,fontWeight:600}}/>
+          <textarea value={edit.body} onChange={e=>setEdit({...edit,body:e.target.value})} rows={8} placeholder="내용"
+            data-notice-body style={{...field,resize:'vertical',lineHeight:1.7,minHeight:140}}/>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginTop:10}}>
+            <label style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12,color:CS_WRITE.text,cursor:'pointer'}}>
+              <input type="checkbox" checked={!!edit.pinned} onChange={e=>setEdit({...edit,pinned:e.target.checked})}/> 맨 위에 고정</label>
+            <span style={{fontSize:11,color:CS_WRITE.sub}}>올리면 다른 사람이 다음 접속 때(이미 접속해 있으면 20초쯤 뒤 종에) 보게 됩니다.</span>
+            <span style={{flex:1}}/>
+            <button onClick={()=>setEdit(null)} disabled={busy} style={sbtn(false)}>취소</button>
+            <button data-notice-save onClick={save} disabled={busy} style={sbtn(true)}>{busy?'저장 중…':(edit.id?'고치기':'올리기')}</button>
+          </div>
+        </div>
+      )}
+      {rows===null ? <div style={{color:'var(--sub)',fontSize:13}}>불러오는 중…</div>
+       : !items.length ? <div style={{color:'var(--sub)',fontSize:13}}>공지가 없습니다.</div>
+       : items.map(n=>{
+        const isOpen = !!open[n.key], isNew = unreadKeys.has(n.key);
+        return (
+          <div key={n.key} data-notice-item={n.key} style={{background:'var(--card)',border:'1px solid '+(isNew?'rgba(246,173,9,.55)':'var(--border)'),
+              borderRadius:10,marginBottom:10,overflow:'hidden'}}>
+            <div onClick={()=>toggle(n)} style={{padding:'12px 16px',cursor:'pointer'}}>
+              <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
+                {isNew && <span style={{width:7,height:7,borderRadius:'50%',background:'#F6AD09',flex:'0 0 auto'}} title="안 읽음"/>}
+                <span style={{fontSize:14.5,fontWeight:700,flex:1,minWidth:0}}>{n.title}</span>
+                <span style={{fontSize:11,color:'var(--sub)'}}>{isOpen?'접기 ▴':'펼치기 ▾'}</span>
+              </div>
+              <CsNoticeHead n={n}/>
+            </div>
+            {isOpen && (
+              <div style={{padding:'2px 16px 14px'}}>
+                <CsNoticeBody text={n.body}/>
+                {canWrite && n.kind==='notice' && (
+                  <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:10}}>
+                    <button onClick={()=>setEdit({id:n.id,title:n.title,body:n.body,pinned:n.pinned})} style={sbtn(false)}>고치기</button>
+                    <button onClick={()=>remove(n)} style={{...sbtn(false),color:'var(--danger,#E11D48)'}}>지우기</button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div></div>
+  );
+}
+
 function App() {
   const [session,setSession]=useState(null); const [editDate,setEditDate]=useState(null); const [loading,setLoading]=useState(true);
   // ── 상단 탭 상태(2026-11-26 — 한 메뉴 여러 탭) ──────────────────────────────
@@ -42642,6 +42890,12 @@ function App() {
     if(!myEmail || tabsReady.current===myEmail) return;
     let saved = null;
     try{ saved = JSON.parse(localStorage.getItem(tabsKey)||'null'); }catch(_e){}
+    // ★ 2026-12-10 제니 «콘솔을 새로 열면 늘 대시보드가 홈 · 탭 다 닫고 · F5 는 그대로».
+    //   새로 연 것 = 이 브라우저 창의 sessionStorage 에 표시가 없음(새로고침은 남는다 · 창을 닫으면 지워진다).
+    //   새로 열었으면 기억한 탭을 버린다 → 아래 «처음 쓰는 PC» 길이 대시보드(권한 없으면 첫 메뉴)를 연다.
+    let fresh = true;
+    try{ fresh = !sessionStorage.getItem('cs_session_alive'); sessionStorage.setItem('cs_session_alive','1'); }catch(_e){ fresh = false; }
+    if(fresh) saved = null;
     const list = (saved && Array.isArray(saved.tabs) ? saved.tabs : []).filter(csTabKnown)
       .filter((k,i,a)=>a.indexOf(k)===i).slice(0,CS_TAB_MAX);
     if(list.length){
@@ -42765,6 +43019,26 @@ function App() {
   //     아무도 누르지 않는다. 닫으면 그때부터는 사람이 눌러야 열린다.
   const [alerts,setAlerts]=useState([]);
   const [bellOpen,setBellOpen]=useState(false);
+  // ── 공지 사항(2026-12-10) — 안 읽은 공지는 종에 한 줄 + 접속 때 창 ──
+  const notices = useCsNotices(me ? myEmail : '');
+  const bellItems = notices.unread.length
+    ? alerts.concat([{key:'__notices', text:'📢 안 읽은 공지가 '+notices.unread.length+'건 있습니다.', where:'공지 사항', page:'notices'}])
+    : alerts;
+  // 이 브라우저 창에서 한 번 띄운 공지는 다시 띄우지 않는다(새로고침 포함) — 읽음 처리와 따로 센다.
+  //   ★ 창은 «페이지를 연 그때» 한 번만 본다 — 일하는 중에 남이 올린 공지는 창을 띄우지 않고 종에만(입력을 끊지 않게).
+  //     새 버전 띠의 [새로고침] 뒤엔 다시 «연 그때» 라 업데이트 공지가 창으로 뜬다.
+  const [noticePop,setNoticePop] = useState(null);
+  const noticePopChecked = useRef(false);
+  useEffect(()=>{
+    if(!notices.loaded || noticePopChecked.current) return;
+    noticePopChecked.current = true;
+    let shown = [];
+    try{ shown = JSON.parse(sessionStorage.getItem('cs_notice_popped')||'[]')||[]; }catch(_e){}
+    const list = notices.unread.filter(n=>shown.indexOf(n.key)<0);
+    if(!list.length) return;
+    try{ sessionStorage.setItem('cs_notice_popped', JSON.stringify(shown.concat(list.map(n=>n.key)))); }catch(_e){}
+    setNoticePop(list);
+  },[notices.loaded]);
   // ★ 말풍선 자리는 «종에서 직접» 잰다. 사이드바는 overflow-y:auto 로 스크롤되는
   //   영역이라 좌표를 박아 두면 메뉴를 굴렸을 때 종에서 떨어진다.
   //   위가 아니라 «아래» 를 맞춘다 — 종이 화면 맨 밑에 있어서, 위로 자라야
@@ -42776,7 +43050,7 @@ function App() {
     const el=bellRef.current; if(!el) return;
     const r=el.getBoundingClientRect();
     setBellPos({bottom:Math.max(8,window.innerHeight-r.bottom-2), left:r.right+10});
-  },[bellOpen,alerts.length]);
+  },[bellOpen,bellItems.length]);
   useEffect(()=>{
     if(!session||!me) return;
     let alive=true;
@@ -43008,6 +43282,18 @@ function App() {
               style={page==='refunds' ? {background:'rgba(246,173,9,.08)',color:'#F6AD09'} : {}}
             >
               {Icon.refunds}<span className="nav-label">환불 관리</span><RoleTag on={masterOnly('refunds')}/>
+            </div>
+            </div>
+          ),
+
+          /* 공지 사항 (2026-12-10) — 1뎁스 · 안 읽은 공지 수를 이름 뒤에(nav-tag · console-nav-badge-recipe) */
+          notices: canMenu('notices') && (
+            <div className="nav-group">
+            <div className="nav-parent" data-nav-notices onClick={()=>navigateTo('notices')}
+              title={navCollapsed?'공지 사항':undefined}
+              style={page==='notices' ? {background:'rgba(246,173,9,.08)',color:'#F6AD09'} : {}}>
+              <span style={{width:16,display:'inline-block',textAlign:'center',fontSize:14,lineHeight:1}}>📢</span><span className="nav-label">공지 사항</span>
+              {notices.unread.length>0 && <span className="nav-tag" title={'안 읽은 공지 '+notices.unread.length+'건'}>{notices.unread.length}</span>}
             </div>
             </div>
           ),
@@ -43247,22 +43533,22 @@ function App() {
                 ★ 알림이 없으면 회색으로 조용히 있는다. 색이 늘 노랗게 켜져 있으면
                   «켜져 있음» 이 배경이 되어 정작 알림이 왔을 때 눈에 안 띈다. */}
             <button ref={bellRef} onClick={(e)=>{e.stopPropagation();setBellOpen(o=>!o);}}
-              title={alerts.length>0?alerts.length+'건의 알림이 있습니다':'알림이 없습니다'}
+              title={bellItems.length>0?bellItems.length+'건의 알림이 있습니다':'알림이 없습니다'}
               style={{position:'relative',flex:'0 0 auto',background:'transparent',border:'none',
                 padding:'2px 4px 2px 6px',cursor:'pointer',lineHeight:1,fontSize:17,
-                filter:alerts.length>0?'none':'grayscale(1)',opacity:alerts.length>0?1:.45}}>
+                filter:bellItems.length>0?'none':'grayscale(1)',opacity:bellItems.length>0?1:.45}}>
               🔔
               {/* ★ 개수 뱃지는 종 «위» 가 아니라 «오른쪽 위 모서리 바깥» 에 둔다.
                   종 이모지가 17px 인데 뱃지도 14px 이라, 겹쳐 놓으면 종을 덮어
                   무엇인지 알아볼 수 없다(2026-08-31 제니 제보 — 실제로 그랬다).
                   ★ 사이드바 바탕색으로 테두리를 둘러 «떠 있는 것» 으로 읽히게 한다.
                     이게 없으면 뱃지와 종이 한 덩어리로 보여 다시 뭉갠다. */}
-              {alerts.length>0&&(
+              {bellItems.length>0&&(
                 <span style={{position:'absolute',top:-3,right:-3,minWidth:12,height:12,
                   padding:'0 3px',borderRadius:99,background:'#F6AD09',color:'#1A2240',
                   fontSize:8,fontWeight:800,lineHeight:'12px',textAlign:'center',
                   border:'2px solid var(--surface)',boxSizing:'content-box',
-                  fontFamily:"'Pretendard Variable','Pretendard','Inter',sans-serif"}}>{alerts.length}</span>
+                  fontFamily:"'Pretendard Variable','Pretendard','Inter',sans-serif"}}>{bellItems.length}</span>
               )}
             </button>
           </div>
@@ -43273,7 +43559,7 @@ function App() {
               ★ position:fixed 다. 사이드바는 스크롤되는 영역이라 absolute 로 두면
                 목록을 굴릴 때 말풍선만 따라 움직여 종에서 떨어진다.
               ★ 꼬리(◀)는 왼쪽 가운데에 둔다 — «이 종에서 나온 말» 이라는 뜻이다. */}
-          {bellOpen&&alerts.length>0&&bellPos&&(
+          {bellOpen&&bellItems.length>0&&bellPos&&(
             <div className="bell-pulse"
               style={{position:'fixed',left:bellPos.left,bottom:bellPos.bottom,
               zIndex:1100,width:330,maxWidth:'calc(100vw - '+(bellPos.left+20)+'px)',
@@ -43290,7 +43576,7 @@ function App() {
                   style={{background:'transparent',border:'none',color:'var(--sub)',fontSize:14,
                     cursor:'pointer',lineHeight:1,padding:0}}>×</button>
               </div>
-              {alerts.map(a=>(
+              {bellItems.map(a=>(
                 <div key={a.key} style={{padding:'8px 0',borderTop:'1px solid var(--border)'}}>
                   <div style={{fontSize:12,color:'var(--text)',fontWeight:600,lineHeight:1.65}}>{a.text}</div>
                   <div style={{display:'flex',alignItems:'center',gap:8,marginTop:5}}>
@@ -43304,6 +43590,9 @@ function App() {
               ))}
             </div>
           )}
+          {noticePop && <CsNoticePopup list={noticePop}
+            onDone={()=>{ notices.markSeen(noticePop.map(n=>n.key)); setNoticePop(null); }}
+            onOpenPage={()=>{ notices.markSeen(noticePop.map(n=>n.key)); setNoticePop(null); if(canMenu('notices')) navigateTo('notices'); }}/>}
           <button className="btn-logout" onClick={()=>{ if(csConfirmLeaveAll()) sb.auth.signOut(); }}
             title={navCollapsed?'로그아웃':undefined}>로그아웃</button>
         </div>
@@ -43364,6 +43653,7 @@ function App() {
         {p==='csSettings'&&canMenu('csSettings')&&<CsSettingsPage currentUserEmail={session.user.email} role={role}/>}
         {p==='csSettle'&&(canMenu('csSettle')?<CsSettlePage currentUserEmail={session.user.email} role={role}/>:<NoAccessPage/>)}
         {p==='csStats'&&(canMenu('csStats')?<CsStatsPage/>:<NoAccessPage/>)}
+        {p==='notices'&&(canMenu('notices')?<NoticesPage notices={notices} role={role}/>:<NoAccessPage/>)}
         {p==='manuals'&&(canMenu('manuals')?<ManualsPage currentUserEmail={session.user.email} role={role} can={canAction}/>:<NoAccessPage/>)}
         {p==='msgTemplates'&&(canMenu('msgTemplates')?<MsgTemplatesPage currentUserEmail={session.user.email} can={canAction} role={role}/>:<NoAccessPage/>)}
         {p==='refunds'&&(canMenu('refunds')?<RefundManagementPage currentUserEmail={session.user.email} goTicket={openTicket} can={canAction}/>:<NoAccessPage/>)}
