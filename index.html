@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211c_notices_release -->
+<!-- v20261211d_stats_xlsx -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -22992,6 +22992,240 @@ function csStatLeads(list){
   return {avg, median:m, n:ms.length};
 }
 
+// ── 엑셀(xlsx) 직접 짜기 — «엑셀 차트» 를 넣으려고(제니 2026-12-11 «그래프도 그대로 · 목록은 탭마다») ──────────
+//   SheetJS 무료판(XLSX)은 차트를 못 쓴다 → 파일 조각(XML)을 직접 만들어 JSZip 으로 묶는다.
+//   차트는 시트의 칸을 가리킨다(값을 바꾸면 차트도 바뀐다) + 열 때 바로 보이게 값 사본(cache)도 넣는다.
+//   sheet = {name, cols:[폭…], rows:[[칸…]…], freeze:행수, merges:['A1:F1'], charts:[chart…]}
+//   칸 = 숫자 | 글자 | null | {v, s:'b'|'t'|'h'|'sub'|'d1'|'bd1'|'pct'}
+//   chart = {kind:'combo'|'doughnut'|'hbarStack', title, at:[열,행,열,행](0부터·끝 칸 제외), sheet:'참조 시트',
+//            cat:{col,r1,r2}, series:[{name, col, color, line?}] , points?:[색…](도넛)}
+const CS_XLSX_STYLE = {'':0, b:1, t:2, h:3, sub:4, d1:5, bd1:6, pct:7};
+function csXlsxEsc(s){
+  return String(s==null?'':s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function csXlsxCol(i){ let s=''; i++; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
+function csXlsxSheetName(s){ return String(s).replace(/[\[\]:*?\/\\]/g,' ').slice(0,31); }
+function csXlsxRef(sheet, col, r1, r2){ // r1·r2 는 1부터
+  const q = "'"+String(sheet).replace(/'/g,"''")+"'!";
+  const c = '$'+csXlsxCol(col);
+  return q + c+'$'+r1 + (r2!=null && r2!==r1 ? ':'+c+'$'+r2 : '');
+}
+function csXlsxSheetXml(sh, hasDrawing){
+  const rows = sh.rows.map((row,ri)=>{
+    const cells = (row||[]).map((cell,ci)=>{
+      if(cell==null || cell==='') return '';
+      const o = (typeof cell==='object') ? cell : {v:cell};
+      if(o.v==null || o.v==='') return o.s ? `<c r="${csXlsxCol(ci)}${ri+1}" s="${CS_XLSX_STYLE[o.s]||0}"/>` : '';
+      const r = csXlsxCol(ci)+(ri+1), s = CS_XLSX_STYLE[o.s||'']||0;
+      if(typeof o.v==='number' && isFinite(o.v)) return `<c r="${r}" s="${s}"><v>${o.v}</v></c>`;
+      return `<c r="${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${csXlsxEsc(o.v)}</t></is></c>`;
+    }).join('');
+    return `<row r="${ri+1}">${cells}</row>`;
+  }).join('');
+  const cols = (sh.cols||[]).map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('');
+  const pane = sh.freeze ? `<pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze+1}" activePane="bottomLeft" state="frozen"/>` : '';
+  const merges = (sh.merges||[]).length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + `<sheetViews><sheetView workbookViewId="0"${sh.selected?' tabSelected="1"':''} showGridLines="${sh.grid===false?0:1}">${pane}</sheetView></sheetViews>`
+    + '<sheetFormatPr defaultRowHeight="16.5"/>'
+    + (cols ? `<cols>${cols}</cols>` : '')
+    + `<sheetData>${rows}</sheetData>` + merges
+    + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+    + (hasDrawing ? '<drawing r:id="rId1"/>' : '')
+    + '</worksheet>';
+}
+function csXlsxChartXml(ch, sheetsByName){
+  const src = sheetsByName[ch.sheet];
+  const cellV = (col,r)=>{ const c=((src.rows[r-1]||[])[col]); return (c && typeof c==='object') ? c.v : c; };
+  const strCache = (col,r1,r2)=>{ let p=''; for(let r=r1;r<=r2;r++) p+=`<c:pt idx="${r-r1}"><c:v>${csXlsxEsc(cellV(col,r))}</c:v></c:pt>`; return `<c:strCache><c:ptCount val="${r2-r1+1}"/>${p}</c:strCache>`; };
+  const numCache = (col,r1,r2)=>{ let p=''; for(let r=r1;r<=r2;r++){ const v=cellV(col,r); if(typeof v==='number') p+=`<c:pt idx="${r-r1}"><c:v>${v}</c:v></c:pt>`; } return `<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${r2-r1+1}"/>${p}</c:numCache>`; };
+  const fill = c=>`<a:solidFill><a:srgbClr val="${String(c||'#8B8D98').replace('#','')}"/></a:solidFill>`;
+  const {cat} = ch;
+  const tx = (s)=>`<c:tx><c:strRef><c:f>${csXlsxEsc(csXlsxRef(ch.sheet, s.col, cat.r1-1))}</c:f>${strCache(s.col, cat.r1-1, cat.r1-1)}</c:strRef></c:tx>`;
+  const catXml = `<c:cat><c:strRef><c:f>${csXlsxEsc(csXlsxRef(ch.sheet, cat.col, cat.r1, cat.r2))}</c:f>${strCache(cat.col,cat.r1,cat.r2)}</c:strRef></c:cat>`;
+  const valXml = (s)=>`<c:val><c:numRef><c:f>${csXlsxEsc(csXlsxRef(ch.sheet, s.col, cat.r1, cat.r2))}</c:f>${numCache(s.col,cat.r1,cat.r2)}</c:numRef></c:val>`;
+  const lbl = sz=>`<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}"/></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr>`;
+  const grid = '<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E3E6EC"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>';
+  const axLine = '<c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="BFC5D0"/></a:solidFill></a:ln></c:spPr>';
+  const catAx = (pos, rev)=>`<c:catAx><c:axId val="101"/><c:scaling><c:orientation val="${rev?'maxMin':'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}${lbl(800)}<c:crossAx val="102"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>`;
+  const valAx = (pos, crossMax)=>`<c:valAx><c:axId val="102"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${grid}<c:numFmt formatCode="0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${lbl(800)}<c:crossAx val="101"/><c:crosses val="${crossMax?'max':'autoZero'}"/><c:crossBetween val="between"/></c:valAx>`;
+  let plot = '', legend = '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>';
+  if(ch.kind==='combo'){
+    const bars = ch.series.filter(s=>!s.line), lines = ch.series.filter(s=>s.line);
+    let i = 0;
+    plot = '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
+      + bars.map(s=>{ const k=i++; return `<c:ser><c:idx val="${k}"/><c:order val="${k}"/>${tx(s)}<c:spPr>${fill(s.color)}</c:spPr><c:invertIfNegative val="0"/>${catXml}${valXml(s)}</c:ser>`; }).join('')
+      + '<c:gapWidth val="60"/><c:axId val="101"/><c:axId val="102"/></c:barChart>'
+      + (lines.length ? '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
+        + lines.map(s=>{ const k=i++; const c=String(s.color).replace('#',''); return `<c:ser><c:idx val="${k}"/><c:order val="${k}"/>${tx(s)}<c:spPr><a:ln w="22225" cap="rnd"><a:solidFill><a:srgbClr val="${c}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="4"/><c:spPr>${fill(s.color)}<a:ln><a:noFill/></a:ln></c:spPr></c:marker>${catXml}${valXml(s)}<c:smooth val="0"/></c:ser>`; }).join('')
+        + '<c:marker val="1"/><c:axId val="101"/><c:axId val="102"/></c:lineChart>' : '')
+      + catAx('b', false) + valAx('l', false);
+  }else if(ch.kind==='hbarStack'){
+    plot = '<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>'
+      + ch.series.map((s,k)=>`<c:ser><c:idx val="${k}"/><c:order val="${k}"/>${tx(s)}<c:spPr>${fill(s.color)}</c:spPr><c:invertIfNegative val="0"/>${catXml}${valXml(s)}</c:ser>`).join('')
+      + '<c:gapWidth val="45"/><c:overlap val="100"/><c:axId val="101"/><c:axId val="102"/></c:barChart>'
+      // 1위가 맨 위(maxMin) · 값 눈금은 아래로(crosses max)
+      + catAx('l', true) + valAx('b', true);
+    legend = '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>';
+  }else if(ch.kind==='doughnut'){
+    const s = ch.series[0];
+    const pts = (ch.points||[]).map((c,k)=>`<c:dPt><c:idx val="${k}"/><c:bubble3D val="0"/><c:spPr>${fill(c)}<a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>`).join('');
+    const dl = '<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+      + '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="800" b="1"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr>'
+      + '<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:showLeaderLines val="0"/></c:dLbls>';
+    plot = `<c:doughnutChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/>${tx(s)}${pts}${dl}${catXml}${valXml(s)}</c:ser><c:firstSliceAng val="0"/><c:holeSize val="55"/></c:doughnutChart>`;
+    legend = '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>';
+  }
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<c:roundedCorners val="0"/><c:chart>'
+    + `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100" b="1"/></a:pPr><a:r><a:rPr lang="ko-KR" sz="1100" b="1"/><a:t>${csXlsxEsc(ch.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    + '<c:autoTitleDeleted val="0"/>'
+    + `<c:plotArea><c:layout/>${plot}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>`
+    + '<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="D9DDE4"/></a:solidFill></a:ln></c:spPr>'
+    + '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="333A48"/></a:solidFill><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/></a:defRPr></a:pPr><a:endParaRPr lang="ko-KR"/></a:p></c:txPr>'
+    + '</c:chartSpace>';
+}
+async function csXlsxBuild(sheets){
+  const JSZip = await manualLoadScript(MANUAL_JSZIP, 'JSZip');
+  const zip = new JSZip();
+  const byName = {}; sheets.forEach(s=>{ byName[s.name]=s; });
+  const ct = ['<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+    '<Default Extension="xml" ContentType="application/xml"/>',
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'];
+  let chartNo = 0, drawNo = 0;
+  sheets.forEach((sh,si)=>{
+    const n = si+1, charts = sh.charts||[];
+    zip.file(`xl/worksheets/sheet${n}.xml`, csXlsxSheetXml(sh, charts.length>0));
+    ct.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+    if(!charts.length) return;
+    const d = ++drawNo;
+    zip.file(`xl/worksheets/_rels/sheet${n}.xml.rels`, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${d}.xml"/></Relationships>`);
+    ct.push(`<Override PartName="/xl/drawings/drawing${d}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
+    let anchors = '', rels = '';
+    charts.forEach((ch,k)=>{
+      const c = ++chartNo;
+      zip.file(`xl/charts/chart${c}.xml`, csXlsxChartXml(ch, byName));
+      ct.push(`<Override PartName="/xl/charts/chart${c}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
+      rels += `<Relationship Id="rId${k+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${c}.xml"/>`;
+      const [c1,r1,c2,r2] = ch.at;
+      anchors += `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${c1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+        + `<xdr:to><xdr:col>${c2}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r2}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
+        + `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${k+2}" name="차트 ${k+1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>`
+        + '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+        + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${k+1}"/>`
+        + '</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
+    });
+    zip.file(`xl/drawings/drawing${d}.xml`, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'+anchors+'</xdr:wsDr>');
+    zip.file(`xl/drawings/_rels/drawing${d}.xml.rels`, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels+'</Relationships>');
+  });
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+ct.join('')+'</Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  zip.file('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>'
+    + sheets.map((s,i)=>`<sheet name="${csXlsxEsc(csXlsxSheetName(s.name))}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('') + '</sheets></workbook>');
+  zip.file('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')
+    + `<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  // 스타일: 0 보통 · 1 굵게 · 2 제목 · 3 머리글(굵게·바탕·밑줄) · 4 회색 작게 · 5 0.0 · 6 굵은 0.0 · 7 0%
+  zip.file('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts>'
+    + '<fonts count="4"><font><sz val="10"/><name val="맑은 고딕"/><family val="3"/></font><font><b/><sz val="10"/><name val="맑은 고딕"/><family val="3"/></font>'
+    + '<font><b/><sz val="14"/><name val="맑은 고딕"/><family val="3"/></font><font><sz val="9"/><color rgb="FF6B7280"/><name val="맑은 고딕"/><family val="3"/></font></fonts>'
+    + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF8"/><bgColor indexed="64"/></patternFill></fill></fills>'
+    + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FF9AA6BC"/></bottom><diagonal/></border></borders>'
+    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    + '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+    + '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    + '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    + '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>'
+    + '<xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+    + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+  return zip.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression:'DEFLATE'});
+}
+
+// CS 통계 → 엑셀(제니 2026-12-11). 화면에 보이는 것(기간·필터)을 그대로 — 목록은 «전체».
+//   처리 시간은 «일» 숫자(0.0)로 넣는다 — 엑셀에서 정렬·평균이 되게(화면의 «5시간»·«2.4일» 글자 대신).
+function csStatsWorkbook(d){
+  const days = ms=> (ms==null || isNaN(ms) || ms<0) ? null : Math.round(ms/86400000*100)/100;
+  const H = v=>({v, s:'h'});
+  const D1 = v=>({v:days(v), s:'d1'});
+  const sheets = [];
+  const filt = [d.f.supplier && '공급사 '+d.f.supplier, d.f.product && '상품 '+(d.prodLabel[d.f.product]||d.f.product),
+    d.f.type && '유형 '+d.f.type, d.f.direction && '방향 '+d.f.direction].filter(Boolean).join(' · ');
+  const unitName = {day:'일', week:'주', month:'월'}[d.u];
+  // ① 추이
+  const trend = {name:'추이', cols:[16,10,10], freeze:1,
+    rows:[[H(d.u==='week'?'주(월요일 시작)':d.u==='month'?'월':'날짜'), H('접수'), H('종결')]]
+      .concat(d.keys.map(k=>[k, d.inCnt[k], d.outCnt[k]]))};
+  // ② 유형 × 방향
+  const crossRows = [[H('유형 \\ 방향'), ...d.crossDirs.map(H), H('합계')]];
+  d.crossTypes.forEach(ty=>{
+    crossRows.push([{v:ty,s:'b'}, ...d.crossDirs.map(dr=>d.cross[ty+'|'+dr]||0), {v:d.list.filter(t=>t.cs_type===ty).length, s:'b'}]);
+  });
+  crossRows.push([{v:'합계',s:'b'}, ...d.crossDirs.map(dr=>({v:d.list.filter(t=>d.dirOf(t)===dr).length, s:'b'})), {v:d.list.length, s:'b'}]);
+  const cross = {name:'유형×방향', cols:[14, ...d.crossDirs.map(()=>10), 10], freeze:1, rows:crossRows};
+  // ③④ 공급사별 · 상품별 — 유형 열을 함께(차트가 이 열을 쌓는다)
+  const types = CS_TYPES.filter(x=>d.list.some(t=>t.cs_type===x));
+  const rankSheet = (name, rank, isProd)=>{
+    const head = [H('순위'), ...(isProd ? [H('상품 코드'), H('상품명')] : [H('공급사')]),
+      H('접수'), H('진행 중'), H('종결'), H('철회'), H('평균 처리 시간(일)'), ...types.map(H)];
+    const rows = [head].concat(rank.map((r,i)=>[i+1, ...(isProd ? [r.key.startsWith('(')?'':(d.prodCode[r.key]||''), r.label] : [r.label]),
+      r.count, r.open, r.closed, r.withdrawn, D1(r.lead.avg), ...types.map(x=>r.byType[x]||0)]));
+    const labCol = isProd ? 2 : 1, t0 = labCol+6;
+    const top = Math.min(20, rank.length);
+    const sh = {name, cols:[6, ...(isProd?[14,34]:[24]), 8,8,8,8,12, ...types.map(()=>8)], freeze:1, rows};
+    if(top>0) sh.charts = [{kind:'hbarStack', title:name+' 상위 '+top+' · 유형별', sheet:name,
+      at:[t0+types.length+1, 0, t0+types.length+12, Math.max(18, 4+Math.round(top*1.3))],
+      cat:{col:labCol, r1:2, r2:top+1}, series:types.map((x,k)=>({name:x, col:t0+k, color:CS_STAT_TYPE_COLOR[x]}))}];
+    return sh;
+  };
+  // ⑤ 공급사별 처리 시간(화면 정렬 그대로) ⑥ 담당자별
+  const leadSh = {name:'공급사별 처리 시간', cols:[24,8,8,8,8,12,12,12], freeze:1,
+    rows:[[H('공급사'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)'), H('가장 오래(일)')]]
+      .concat(d.leadSorted.map(r=>[r.label, r.count, r.closed, r.open, r.withdrawn, {v:days(r.lead.avg),s:'bd1'}, D1(r.lead.median), D1(r.longest>=0?r.longest:null)]))};
+  const whoSh = {name:'담당자별', cols:[16,8,8,8,8,12,12], freeze:1,
+    rows:[[H('담당자'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)')]]
+      .concat(d.whoRows.map(w=>[w.name, w.count, w.closed, w.open, w.withdrawn, D1(w.lead.avg), D1(w.lead.median)]))};
+  // ⓪ 요약 — 숫자 표 + 차트(추이는 «추이» 시트를, 도넛은 이 시트의 표를 가리킨다)
+  const sum = {name:'요약', selected:true, grid:false, cols:[18,10,8,3], rows:[], charts:[]};
+  const R = sum.rows;
+  R.push([{v:'CS 통계', s:'t'}]);
+  R.push([{v:'기간 '+d.from+' ~ '+d.to+' (접수일 기준 · 추이는 '+unitName+' 단위)', s:'sub'}]);
+  R.push([{v:filt ? '필터: '+filt : '필터 없음(전체)', s:'sub'}]);
+  R.push([{v:'상태는 내려받은 시각 기준 · '+d.at+' · 건수는 티켓(품목) 기준', s:'sub'}]);
+  R.push([]);
+  R.push([H('항목'), H('값')]);                                              // 6행
+  R.push(['전체 접수(건)', d.list.length]);
+  R.push(['종결(건)', d.nClosed]);
+  R.push(['종결 비율', {v:d.list.length ? d.nClosed/d.list.length : null, s:'pct'}]);
+  R.push(['진행 중(건)', d.nOpen]);
+  R.push(['철회(건)', d.nWithdrawn]);
+  R.push(['평균 처리 시간(일)', {v:days(d.lead.avg), s:'bd1'}]);
+  R.push(['중앙값(일)', D1(d.lead.median)]);
+  R.push([{v:'처리 시간은 종결 '+d.lead.n+'건 기준(접수 → 종결)', s:'sub'}]);  // 14행
+  sum.charts.push({kind:'combo', title:'접수·종결 추이 ('+unitName+')', sheet:'추이', at:[4,5,16,22],
+    cat:{col:0, r1:2, r2:d.keys.length+1},
+    series:[{name:'접수', col:1, color:'#5B8DEF'}, {name:'종결', col:2, color:'#22B08A', line:true}]});
+  const pieTable = (r0, ttl, ents, colors)=>{
+    while(R.length < r0-1) R.push([]);
+    R.push([H(ttl), H('건수'), H('비율')]);
+    ents.forEach(([k,n])=>R.push([k, n, {v:d.list.length ? n/d.list.length : null, s:'pct'}]));
+    if(ents.length) sum.charts.push({kind:'doughnut', title:ttl, sheet:'요약', at:[4, r0-1, 10, r0+16],
+      cat:{col:0, r1:r0+1, r2:r0+ents.length}, series:[{name:ttl, col:1}], points:ents.map(([k])=>colors[k]||'#8B8D98')});
+  };
+  pieTable(25, '접수 유형', d.typeEntries, CS_STAT_TYPE_COLOR);
+  pieTable(25+Math.max(18, d.typeEntries.length+3), '처리 방향', d.dirEntries, CS_STAT_DIR_COLOR);
+  sheets.push(sum, trend, cross, rankSheet('공급사별', d.supRank, false), rankSheet('상품별', d.prodRank, true), leadSh, whoSh);
+  return sheets;
+}
+
 function CsStatsPage(){
   const todayK = csStatDay(new Date());
   const [from,setFrom] = useState(csStatAddDays(todayK, -29));
@@ -23006,7 +23240,8 @@ function CsStatsPage(){
   // 공급사별 처리 시간 표 — 기본은 «평균이 긴 차례»(오래 걸리는 공급사가 맨 위)
   const [leadSort,setLeadSort] = useState({key:'avg', dir:-1});
   const [allLead,setAllLead]   = useState(false);
-  const setFilter = (k,v)=> setF(p=>({...p,[k]: p[k]===v ? '' : v}));   // 같은 것을 또 누르면 푼다
+  const [xlBusy,setXlBusy]     = useState(false);
+  const setFilter =(k,v)=> setF(p=>({...p,[k]: p[k]===v ? '' : v}));   // 같은 것을 또 누르면 푼다
 
   // 기간 칩 → [시작, 끝]. ★ 고른 칩은 기억하지 않고 «지금 날짜와 같은 칩» 에 불을 켠다 —
   //   날짜를 손으로 바꾸면 불이 저절로 꺼진다(기억해 두면 칩과 날짜가 다른 말을 한다).
@@ -23130,6 +23365,18 @@ function CsStatsPage(){
   };
   const supRank  = groupRank(supOf, k=>k);
   const prodRank = groupRank(prodOf, k=>prodLabel[k]||k);
+  // 공급사별 처리 시간 — 화면 표와 엑셀이 같은 차례를 쓴다
+  const leadVal = (r,k)=> k==='avg' ? r.lead.avg : k==='median' ? r.lead.median
+    : k==='longest' ? (r.longest>=0 ? r.longest : null) : r[k];
+  const leadSorted = supRank.slice().sort((a,b)=>{
+    const x = leadVal(a,leadSort.key), y = leadVal(b,leadSort.key);
+    // ★ 값이 없는(종결 0건) 공급사는 방향과 상관없이 맨 아래 — 0 으로 치면 «가장 빠름» 이 된다
+    if(x==null && y==null) return b.count-a.count;
+    if(x==null) return 1;
+    if(y==null) return -1;
+    if(typeof x==='string') return x.localeCompare(y,'ko')*leadSort.dir;
+    return (x-y)*leadSort.dir || b.count-a.count;
+  });
 
   // ── 담당자 ──
   const who = {};
@@ -23154,6 +23401,28 @@ function CsStatsPage(){
     fontVariantNumeric:'tabular-nums',color:'var(--text)',whiteSpace:'nowrap'};
   const legendDot = c=>({display:'inline-block',width:8,height:8,borderRadius:2,background:c,marginRight:5});
   const hasFilter = f.supplier||f.product||f.type||f.direction;
+  // 엑셀 내려받기(2026-12-11 제니) — 지금 화면(기간·필터·추이 단위·처리 시간 정렬) 그대로
+  const downloadXlsx = async ()=>{
+    if(xlBusy || !list.length) return;
+    setXlBusy(true);
+    try{
+      const at = new Date(Date.now()+9*3600*1000).toISOString().slice(0,16).replace('T',' ')+' (KST)';
+      const sheets = csStatsWorkbook({from, to, u, keys, inCnt, outCnt, list, f, prodLabel, prodCode, dirOf,
+        typeEntries, dirEntries, crossTypes, crossDirs, cross, supRank, prodRank, leadSorted, whoRows,
+        lead, nClosed, nOpen, nWithdrawn, at});
+      const blob = await csXlsxBuild(sheets);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'CS통계_'+from.replace(/-/g,'')+'-'+to.replace(/-/g,'')+(hasFilter?'_필터':'')+'.xlsx';
+      document.body.appendChild(a); a.click();
+      setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      toast('엑셀을 내려받았습니다 — 탭 '+sheets.length+'개');
+    }catch(e){
+      console.error('[통계 엑셀]', e);
+      toast('엑셀을 만들지 못했습니다 — '+(e && e.message || e),'warn');
+    }
+    setXlBusy(false);
+  };
   const doughnutBorder = csIsLight() ? '#FFFFFF' : '#111e38';
 
   const Kpi = ({label, value, sub, color})=>(
@@ -23216,6 +23485,12 @@ function CsStatsPage(){
               + '그래서 종결 건수·처리 시간도 «그 안에서» 센 값입니다. '
               + '지난달에 접수돼 이번 달에 끝난 건은 «이번 달» 로 보면 어디에도 안 잡힙니다.\n\n'
               + '끝낸 일의 양을 보려면 기간을 넉넉히 잡으세요.'}</CsHint></span></span>
+        <button data-stats-xlsx onClick={downloadXlsx} disabled={xlBusy || loading || !list.length}
+          title="지금 화면의 기간·필터 그대로 — 요약(차트)·추이·유형×방향·공급사별·상품별·처리 시간·담당자별 탭"
+          style={{marginLeft:'auto',alignSelf:'center',fontSize:12,padding:'7px 14px',borderRadius:6,fontFamily:'inherit',fontWeight:600,
+            cursor:(xlBusy||loading||!list.length)?'default':'pointer',opacity:(xlBusy||loading||!list.length)?.55:1,
+            background:'var(--surface)',border:'1px solid var(--border)',color:'var(--text)'}}>
+          {xlBusy ? '만드는 중…' : '📥 엑셀 다운로드'}</button>
       </div>
 
       {/* 기간 */}
@@ -23393,17 +23668,7 @@ function CsStatsPage(){
 
         {/* 공급사별 처리 시간 (2026-09-14) */}
         {(()=>{
-          const val = (r,k)=> k==='avg' ? r.lead.avg : k==='median' ? r.lead.median
-            : k==='longest' ? (r.longest>=0 ? r.longest : null) : r[k];
-          const sorted = supRank.slice().sort((a,b)=>{
-            const x = val(a,leadSort.key), y = val(b,leadSort.key);
-            // ★ 값이 없는(종결 0건) 공급사는 방향과 상관없이 맨 아래 — 0 으로 치면 «가장 빠름» 이 된다
-            if(x==null && y==null) return b.count-a.count;
-            if(x==null) return 1;
-            if(y==null) return -1;
-            if(typeof x==='string') return x.localeCompare(y,'ko')*leadSort.dir;
-            return (x-y)*leadSort.dir || b.count-a.count;
-          });
+          const sorted = leadSorted;
           const shown = allLead ? sorted : sorted.slice(0,10);
           const head = (k,l,left,hint)=>(
             <th key={k} onClick={()=>setLeadSort(p=>({key:k, dir:p.key===k ? -p.dir : (k==='label' ? 1 : -1)}))}
