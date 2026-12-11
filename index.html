@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211n_ticket_menu_rename -->
+<!-- v20261211o_ticket_count_top -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -25196,6 +25196,17 @@ function CsTicketsPage({currentUserEmail, role, canRefund, canDelete=false, canS
       </div>
       </div>
 
+      {/* ★ 건수를 표 위에서도(제니 12-11 «갯수를 리스트 상단에서»). 처음엔 «페이지 보기 옆» 이었는데
+          필터 줄 남는 자리가 1500px 에서 53px 뿐이라 [7일][30일] 이 꺾였다 → 표 바로 위 왼쪽(제니 고름).
+          아래 쪽 넘기기 줄과 같은 값. 검색 중엔 아래 안내 줄이 건수를 말하므로 안 띄운다. */}
+      {!q.trim() && rows!==null && settings!==null && (
+        <div data-cs-count-top style={{fontSize:12,color:'var(--sub)',margin:'0 0 8px 2px'}}>
+          {list.length===0 ? <b style={{color:'var(--text)'}}>0건</b>
+            : <>{((pageSafe-1)*pageSize+1).toLocaleString()}–{Math.min(pageSafe*pageSize, list.length).toLocaleString()}
+                {' / '}<b style={{color:'var(--text)'}}>{list.length.toLocaleString()}건</b></>}
+          <span style={{opacity:.75}}> · 전체 {(rows||[]).length.toLocaleString()}건</span>
+        </div>
+      )}
       {/* ★ 2026-11-25 — 검색 중엔 «무엇을 뒤졌나» 를 한 줄로 말한다(칩·필터를 안 보고 전체 티켓). */}
       {q.trim() && rows!==null && (
         <div style={{fontSize:11.5,color:'var(--sub)',margin:'0 0 8px 2px'}}>
