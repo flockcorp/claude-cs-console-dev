@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211j_stats_median_first -->
+<!-- v20261211k_nav_no_section_label -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -1193,7 +1193,7 @@
     /* CS 통계 — 누르면 좁혀지는 줄·칸 (2026-09-14) */
     .cs-stat-row{border-radius:6px;cursor:pointer}
     .cs-stat-row:hover{background:var(--hover)}
-    .sidebar-nav{padding:16px 12px;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+    .sidebar-nav{padding:10px 12px 16px;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
     .nav-section{font-size:10px;font-weight:700;color:var(--sub);letter-spacing:.1em;text-transform:uppercase;padding:0 8px;margin:16px 0 6px}
     .nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;color:var(--sub);cursor:pointer;transition:all .15s;margin-bottom:2px}
     .nav-item:hover{background:var(--hover);color:var(--text)} .nav-item.active{background:rgba(246,173,9,.14);color:var(--warn-ink);border-left-color:var(--yellow);font-weight:600}
@@ -1220,6 +1220,7 @@
          간격은 예전 margin-top:8px 을 줄 위아래로 나눈 것이다. 접은 상태는 아래 미디어 규칙에서 예전 그대로. */
     .nav-parent{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;font-size:14px;font-weight:700;color:var(--text);cursor:pointer;transition:all .15s;margin-bottom:2px}
     .sidebar-nav > .nav-group{margin-top:8px}
+    .sidebar-nav > .nav-group:first-of-type{margin-top:0}   /* 맨 위 메뉴는 로고 선 바로 아래로(12-11) */
     .sidebar-nav > .nav-group + .nav-group{border-top:1px solid var(--border);padding-top:8px}
     .nav-parent:hover{background:var(--hover)}
     /* 폭을 고정한다 — ▼/▶ 는 폰트마다 폭이 달라, 이 값이 흔들리면 아래 뱃지 정렬도 함께 흔들린다. */
@@ -43593,7 +43594,7 @@ function App() {
           <span>원룸 CS 운영 콘솔</span>
         </div>
         <nav className="sidebar-nav">
-          <div className="nav-section">메뉴</div>
+          {/* «메뉴» 작은 머리글은 뺐다(제니 12-11 «'메뉴' 단어 삭제하고 위로 올려줘») */}
           {/* ★ 2026-10-15 — 1뎁스 일곱 덩어리를 «설정의 차례대로» 그린다(제니: 메뉴 순서를 기능으로).
               차례는 계정 정보 · 설정 › 화면 › «메뉴 순서»(master)에서 끌어 바꾸고 console_settings.nav_order 에 담긴다.
               ★ 덩어리 «안» 은 한 글자도 안 바꿨다 — 권한(canMenu)·모양·동작은 그대로, 자리만 설정을 따른다.
