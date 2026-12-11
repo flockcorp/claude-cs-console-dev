@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v20261211h_stats_xlsx_release -->
+<!-- v20261211i_stats_xlsx_avg_col -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -23013,7 +23013,8 @@ function csStatLeads(list){
 //   칸 = 숫자 | 글자 | null | {v, s:'b'|'t'|'h'|'sub'|'d1'|'bd1'|'pct'}
 //   chart = {kind:'combo'|'doughnut'|'hbarStack', title, at:[열,행,열,행](0부터·끝 칸 제외), sheet:'참조 시트',
 //            cat:{col,r1,r2}, series:[{name, col, color, line?}] , points?:[색…](도넛)}
-const CS_XLSX_STYLE = {'':0, b:1, t:2, h:3, sub:4, d1:5, bd1:6, pct:7, zdot:8};   // zdot = 0 을 «·» 로(화면 유형×방향 표와 같게)
+// hY·d1Y = 옅은 노랑 열(제니 12-11 «평균 처리 시간 열을 상태·유형 열과 구분되게») — 머리글 파랑과 겹치지 않는 색
+const CS_XLSX_STYLE = {'':0, b:1, t:2, h:3, sub:4, d1:5, bd1:6, pct:7, zdot:8, d1Y:9, hY:10};   // zdot = 0 을 «·» 로(화면 유형×방향 표와 같게)
 function csXlsxEsc(s){
   return String(s==null?'':s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'')
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -23153,10 +23154,12 @@ async function csXlsxBuild(sheets){
     + '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="0;-0;&quot;·&quot;"/></numFmts>'
     + '<fonts count="4"><font><sz val="10"/><name val="맑은 고딕"/><family val="3"/></font><font><b/><sz val="10"/><name val="맑은 고딕"/><family val="3"/></font>'
     + '<font><b/><sz val="14"/><name val="맑은 고딕"/><family val="3"/></font><font><sz val="9"/><color rgb="FF6B7280"/><name val="맑은 고딕"/><family val="3"/></font></fonts>'
-    + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF8"/><bgColor indexed="64"/></patternFill></fill></fills>'
+    + '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF8"/><bgColor indexed="64"/></patternFill></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF8E6"/><bgColor indexed="64"/></patternFill></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFFCE8B8"/><bgColor indexed="64"/></patternFill></fill></fills>'
     + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FF9AA6BC"/></bottom><diagonal/></border></borders>'
     + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    + '<cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    + '<cellXfs count="11"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
@@ -23164,7 +23167,9 @@ async function csXlsxBuild(sheets){
     + '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
     + '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>'
     + '<xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
-    + '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+    + '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+    + '<xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>'
+    + '<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs>'
     + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
   return zip.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression:'DEFLATE'});
 }
@@ -23198,22 +23203,22 @@ function csStatsWorkbook(d){
   const types = CS_TYPES.filter(x=>d.list.some(t=>t.cs_type===x));
   const rankSheet = (name, rank, isProd)=>{
     const head = [H('순위'), ...(isProd ? [H('상품 코드'), H('상품명')] : [H('공급사')]),
-      H('접수'), H('진행 중'), H('종결'), H('철회'), H('평균 처리 시간(일)'), ...types.map(H)];
+      H('접수'), H('진행 중'), H('종결'), H('철회'), {v:'평균 처리 시간(일)', s:'hY'}, ...types.map(H)];
     const rows = [head].concat(rank.map((r,i)=>[i+1, ...(isProd ? [r.key.startsWith('(')?'':(d.prodCode[r.key]||''), r.label] : [r.label]),
-      r.count, r.open, r.closed, r.withdrawn, D1(r.lead.avg), ...types.map(x=>r.byType[x]||0)]));
+      r.count, r.open, r.closed, r.withdrawn, {v:days(r.lead.avg), s:'d1Y'}, ...types.map(x=>r.byType[x]||0)]));
     const labCol = isProd ? 2 : 1, t0 = labCol+6;
     const top = Math.min(20, rank.length);
-    const sh = {name, cols:[6, ...(isProd?[14,34]:[24]), 8,8,8,8,12, ...types.map(()=>8)], freeze:1, rows};
+    const sh = {name, cols:[6, ...(isProd?[14,34]:[24]), 8,8,8,8,17, ...types.map(()=>8)], freeze:1, rows};
     if(top>0) sh.charts = [{kind:'hbarStack', title:name+' 상위 '+top+' · 유형별', sheet:name,
       at:[t0+types.length+1, 0, t0+types.length+12, Math.max(18, 4+Math.round(top*1.3))],
       cat:{col:labCol, r1:2, r2:top+1}, series:types.map((x,k)=>({name:x, col:t0+k, color:CS_STAT_TYPE_COLOR[x]}))}];
     return sh;
   };
   // ⑤ 공급사별 처리 시간(화면 정렬 그대로) ⑥ 담당자별
-  const leadSh = {name:'공급사별 처리 시간', cols:[24,8,8,8,8,12,12,12], freeze:1,
+  const leadSh = {name:'공급사별 처리 시간', cols:[24,8,8,8,8,17,12,13], freeze:1,
     rows:[[H('공급사'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)'), H('가장 오래(일)')]]
       .concat(d.leadSorted.map(r=>[r.label, r.count, r.closed, r.open, r.withdrawn, {v:days(r.lead.avg),s:'bd1'}, D1(r.lead.median), D1(r.longest>=0?r.longest:null)]))};
-  const whoSh = {name:'담당자별', cols:[16,8,8,8,8,12,12], freeze:1,
+  const whoSh = {name:'담당자별', cols:[16,8,8,8,8,17,12], freeze:1,
     rows:[[H('담당자'), H('접수'), H('종결'), H('진행 중'), H('철회'), H('평균 처리 시간(일)'), H('중앙값(일)')]]
       .concat(d.whoRows.map(w=>[w.name, w.count, w.closed, w.open, w.withdrawn, D1(w.lead.avg), D1(w.lead.median)]))};
   // ⓪ 요약 — 숫자 표 + 차트(추이는 «추이» 시트를, 도넛은 이 시트의 표를 가리킨다)
