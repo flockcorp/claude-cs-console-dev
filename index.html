@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214m_rr_inbound_from_1201 -->
+<!-- v20261214n_entry_agent_name_nowrap -->
+<!-- (2026-12-14 n) 데이터 입력 상담원별 처리 현황 — 상담원명 줄바꿈 없음 · 오른쪽 칸이 표 너비만큼 넓어짐(최소 660). -->
 <!-- (2026-12-14 m) 제니 — 유선 응대율 = 응대호 ÷ 인입호 × 100 (2026-12-01 부터 · RR_FORMULA_CHANGE_DATE · 그 전은 ÷ 요청호) · 입력·업로드·대시보드 평균·월별 · 「?」 · 운영 daily_ops.response_rate 12-01 이후 다시 계산 SQL(rr_inbound_from_1201.sql) · 상담원별 응대율 칸 넓힘(100.0% 잘림). -->
 <!-- (2026-12-14 l) 데이터 내역 점검: 둘 중 하나라도 다르면 ⚠(제니 — -2 가 ✓ 로 보였다). -->
 <!-- (2026-12-14 k) 제니 — 요일별 「?」 넓힘(첫 줄 한 줄) · 입력 값 점검 = 대시보드에서 빼고 데이터 입력 › 데이터 내역 표 날짜 옆 ⚠/✓(마우스 = 숫자 · 날짜 「?」) · 대시보드 «상담원별 일별/월별 추이» [응대호/응대율] · 상담원 분석 상태 오른쪽 «판정 이유» 글. -->
@@ -3999,7 +4000,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
         </div>
         {uploadMsg&&<div className={`upload-result ${uploadMsg.startsWith('✅')?'ok':'err'}`} style={{marginBottom:12}}>{uploadMsg}</div>}
 
-        <div style={{display:'flex',gap:20,alignItems:'flex-start'}}>
+        <div style={{display:'flex',gap:20,alignItems:'flex-start',flexWrap:'wrap'}}>   {/* 좁은 창이면 상담원 표가 아래로 */}
 
           {/* 좌측: 날짜 + 유선현황 */}
           <div style={{width:'420px',flexShrink:0,display:'flex',flexDirection:'column',gap:14}}>
@@ -4023,7 +4024,8 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
           </div>
 
           {/* 우측: 상담원별 처리 현황 + 저장 */}
-          <div style={{width:'660px',flexShrink:0,display:'flex',flexDirection:'column',gap:14}}>
+          {/* ★ 12-14 제니 — 표가 상담원 이름만큼 넓어지게(«오예진(골디)» 가 꺾였다) · 최소 660 */}
+          <div data-agent-col style={{minWidth:660,width:'max-content',flexShrink:0,display:'flex',flexDirection:'column',gap:14}}>
             <div className="entry-card" style={{padding:16}}>
               <div className="entry-section-title">상담원별 처리 현황</div>
               {registeredAgents.length===0
@@ -4031,7 +4033,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                 : <div style={{overflowX:'auto'}}>
                     <table className="agent-table">
                       <thead><tr>
-                        <th style={{minWidth:80}}>상담원명</th>
+                        <th style={{minWidth:80,whiteSpace:'nowrap'}}>상담원명</th>
                         <th><span style={hd}>인입호<EntryHint k="a_inbound"/></span></th>
                         <th>응대호<br/><span style={{fontSize:10,fontWeight:500,color:'var(--sub)'}}>(응답호)</span></th>
                         <th>OB</th>
@@ -4044,7 +4046,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                       <tbody>
                         {registeredAgents.map(a=>(
                           <tr key={a.id} style={a._resigned?{opacity:.6}:undefined}>
-                            <td className="agent-name-cell">
+                            <td className="agent-name-cell" style={{whiteSpace:'nowrap'}}>
                               {a.name}
                               {a._resigned&&<span style={{marginLeft:6,fontSize:10,fontWeight:600,color:'var(--red-ink)',background:'rgba(248,113,113,.12)',border:'1px solid rgba(248,113,113,.35)',borderRadius:4,padding:'1px 5px'}}>퇴사</span>}
                             </td>
