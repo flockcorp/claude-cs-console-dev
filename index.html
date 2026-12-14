@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214e_no_notice -->
+<!-- v20261214f_main_not_addon -->
+<!-- (2026-12-14 f) 🎫 메인 품목 규칙(제니 · #2404 묶음) — 옵션 «본품» → 상품명이 «추가_» 로 시작하지 않는 것 → 품목번호가 가장 낮은 것(csPickMainItem · 등록·[묶기] 자동 메인 함께). 기존 티켓·묶음은 안 바꿈. SQL 없음. -->
 <!-- (2026-12-14 d) 📢 [공지 사항] 처음엔 가장 최근 글 하나만 펼침(나머지 접힘) · 머리에 [전체 접기 ▴]/[전체 펼치기 ▾](보이는 글 기준 · 펼치면 읽음). SQL 없음. -->
 <!-- (2026-12-14 c) 📢 [공지 사항] 메뉴 날짜·검색(제니) — 기간 칩 전체·7일·30일·90일 + 직접 날짜(한국 날짜) · 검색 제목·내용·글쓴이 · 거를 때 «N건 찾음 · 전체 M건 · 모두 보기». SQL 없음. -->
 <!-- (2026-12-14 b) 📢 접속 공지 창 [다시 보지 않기](제니) — 켜고 닫으면 그 공지는 창에 다시 안 뜸(새 공지만) · 안 켜면 다음 접속에 또 뜸 · prefs.noticeSeen {keys, hide} + 이 PC 사본. 함께 고침: 새로 열 때 읽음 기록을 다 읽기 전에 창이 떠 같은 공지가 매번 뜨던 것(email 늦게 옴 · DB 합치기 전 판단). SQL 없음. -->
@@ -23890,13 +23891,22 @@ async function csDeleteTickets({ids, currentUserEmail, from}){
 
 // ── 독립 티켓을 묶음으로 묶기(2026-12-08 제니) ─────────────────────────────────
 //   메인 자동 = 이미 묶음이 있으면 그 묶음의 메인 그대로(2026-12-09 제니) ·
-//   독립끼리면 등록 때와 같은 규칙(«본품» 옵션 → 없으면 품목번호가 가장 낮은 것) · 창에서 바꿀 수 있다.
+//   독립끼리면 등록 때와 같은 규칙(csPickMainItem: «본품» 옵션 → «추가_» 아닌 상품 → 품목번호가 가장 낮은 것) · 창에서 바꿀 수 있다.
 //   값은 메인으로 맞춘다(유형·방향·담당자·리체크 · 상태는 둘 중 하나라도 완료·종결이면 그대로) — DB 함수와 같은 규칙.
 const CS_MERGE_LOCKED = ['refunded','settlement','closed','withdrawn'];
+// ★ 메인 품목 고르는 규칙 하나(등록·[묶기] 함께 · 2026-12-14 제니 — #2404 묶음: 본품 #2406 은 옵션에 «본품» 이 없고
+//   나머지가 «추가_» 상품이라 품목번호 낮은 추가 상품이 메인이 됐다). list 는 품목번호 차례로 넘긴다.
+//   ① 옵션에 «본품» → ② 상품명이 «추가_» 로 시작하지 않는 것 → ③ 첫 것(품목번호가 가장 낮은 것)
+//   ★ 기존 티켓·묶음은 바꾸지 않는다(제니) — 새로 만들거나 독립끼리 묶을 때만.
+function csPickMainItem(list, optOf, nameOf){
+  return list.find(x=>String(optOf(x)||'').indexOf('본품')>=0)
+      || list.find(x=>!/^\s*추가_/.test(String(nameOf(x)||'')))
+      || list[0] || null;
+}
 function csMergeAutoMain(rows, oldMainId){
   if(oldMainId && rows.some(r=>r.id===oldMainId)) return oldMainId;
   const s = rows.slice().sort((a,b)=>String(a.order_item_code||'').localeCompare(String(b.order_item_code||''))||a.id-b.id);
-  return (s.find(r=>String(r.option_name||'').indexOf('본품')>=0) || s[0] || {}).id;
+  return (csPickMainItem(s, r=>r.option_name, r=>r.product_name) || {}).id;
 }
 // 티켓마다 «값 변경 이력» 글 — {id: '줄\n줄'}(바뀌는 것이 없는 티켓은 빠짐)
 function csMergeNotes(rows, mainId, oldMainId){
@@ -31531,8 +31541,7 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
   //   ①「본품」이 든 옵션명이 있으면 그것 ②없으면 품목번호가 가장 낮은 것
   //   (실측 주문에서 본품이 -02 였던 적이 있어 번호만으로는 못 고른다. 2026-08-31)
   const sortedChosen = [...chosen].sort((a,b)=> a.code<b.code ? -1 : 1);
-  const mainItem = sortedChosen.find(i=>
-      String((itemF[i.code]||{}).option_name||'').indexOf('본품')>=0) || sortedChosen[0] || null;
+  const mainItem = csPickMainItem(sortedChosen, i=>(itemF[i.code]||{}).option_name, i=>i.product_name);
   const head = mainItem;                    // 공통 값(공급사·주문자)도 메인에서 본다
   // ★ 접수하면 담길 카페24 값 — «메인 품목» 기준으로 한 벌만 미리 그린다.
   //   품목마다 제 값이 담기지만(상품 금액처럼 다른 것이 있다) 세 벌을 늘어놓으면
@@ -32523,7 +32532,7 @@ function CsNewTicketPage({currentUserEmail, role, onDone, onCancel, goTicket, on
                         를 적어야 한다.** 「메인에만」은 내부 사정이고, 그대로 읽으면
                         «서브에는 못 적는다» 로 오해된다. */}
                   ★ 티켓은 <b>품목마다 하나씩 {sel.length}건</b> 만들어집니다.
-                  「본품」이 든 품목이 <b>메인</b>이 되고(없으면 번호가 가장 낮은 것),
+                  본품이 <b>메인</b>이 되고(옵션에 «본품» → 상품명이 «추가_» 가 아닌 것 → 번호가 가장 낮은 것),
                   <b>이력은 그룹 티켓 내에 연동 저장</b> 됩니다.
                 </div>
               )}
