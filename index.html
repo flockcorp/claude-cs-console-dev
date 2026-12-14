@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214f_main_not_addon -->
+<!-- v20261214g_entry_hints_agent_inbound -->
+<!-- (2026-12-14 g) ✍️ 데이터 입력(제니): 유선 현황 인입호·요청호·응대호·OB 컨택호 「?」 · 상담원별 처리 현황 = 인입호(새 칸 agent_daily_ops.inbound_calls)·응대호(응답호)·OB·응대율(응대호÷인입호×100 자동 · 저장 안 함)·게시판「?」·채팅·기타「?」·UPH · 기타 = 신규 입력에서 날짜 고르면 그날 만든 티켓 수(묶음 등록 1건 · 빈 칸만 · 고칠 수 있음 · 수정 모드는 저장값) · 인력 관리에 «콘솔 계정» 잇기(agents.console_email). 엑셀 양식 상담원별에 인입호 열. ★ 운영은 SQL 먼저(sql/agents_console_email_inbound.sql) + mask_only. -->
 <!-- (2026-12-14 f) 🎫 메인 품목 규칙(제니 · #2404 묶음) — 옵션 «본품» → 상품명이 «추가_» 로 시작하지 않는 것 → 품목번호가 가장 낮은 것(csPickMainItem · 등록·[묶기] 자동 메인 함께). 기존 티켓·묶음은 안 바꿈. SQL 없음. -->
 <!-- (2026-12-14 d) 📢 [공지 사항] 처음엔 가장 최근 글 하나만 펼침(나머지 접힘) · 머리에 [전체 접기 ▴]/[전체 펼치기 ▾](보이는 글 기준 · 펼치면 읽음). SQL 없음. -->
 <!-- (2026-12-14 c) 📢 [공지 사항] 메뉴 날짜·검색(제니) — 기간 칩 전체·7일·30일·90일 + 직접 날짜(한국 날짜) · 검색 제목·내용·글쓴이 · 거를 때 «N건 찾음 · 전체 M건 · 모두 보기». SQL 없음. -->
@@ -3283,6 +3284,9 @@ function AgentListTab() {
   const [editId,setEditId]=useState(null); const [editName,setEditName]=useState(''); const [editRole,setEditRole]=useState('상담원'); const [editHireDate,setEditHireDate]=useState('');
   const [resignTarget,setResignTarget]=useState(null); const [resignDate,setResignDate]=useState(today());
   const [msg,setMsg]=useState('');
+  // ★ 2026-12-14 제니 — 상담원마다 콘솔 계정을 한 번 골라 둔다(agents.console_email).
+  //   데이터 입력 «기타 = 그날 새로 만든 티켓 수» 를 이 계정으로 센다(이름으로 맞추면 틀린다 — 운영 4명 중 0명 같음).
+  const [editEmail,setEditEmail]=useState('');
   const ROLES=['상담원','파트장'];
   const roleStyle=r=>r==='파트장'
     ?{background:'rgba(246,173,9,.15)',color:'#F6AD09',padding:'2px 8px',borderRadius:10,fontSize:10,fontWeight:600}
@@ -3310,10 +3314,13 @@ function AgentListTab() {
     if(err){ console.error('[인원 추가] 실패:',err); setMsg(err.message||'인원 추가에 실패했습니다.'); return; }
     setNewName(''); setNewRole('상담원'); setNewHireDate(''); setMsg(''); load();
   };
-  const startEdit=(a)=>{setEditId(a.id);setEditName(a.name);setEditRole(a.role||'상담원');setEditHireDate(a.hire_date||'');};
+  const startEdit=(a)=>{setEditId(a.id);setEditName(a.name);setEditRole(a.role||'상담원');setEditHireDate(a.hire_date||'');setEditEmail(a.console_email||'');};
   const saveEdit=async(id)=>{
     if(!editName.trim())return;
-    const{data,error}=await sb.from('agents').update({name:editName.trim(),role:editRole,hire_date:editHireDate||null}).eq('id',id).select('id');
+    // 한 계정을 두 상담원에 잇지 않는다(기타 집계가 두 번 들어간다)
+    const dupe = editEmail && agents.find(x=>x.id!==id && !x.resigned_at && String(x.console_email||'').toLowerCase()===editEmail.toLowerCase());
+    if(dupe){ toast('이 콘솔 계정은 이미 «'+dupe.name+'» 님에게 이어져 있습니다.','error'); return; }
+    const{data,error}=await sb.from('agents').update({name:editName.trim(),role:editRole,hire_date:editHireDate||null,console_email:editEmail||null}).eq('id',id).select('id');
     if(sbFail('인원 수정',agentsWriteErr(error,data),{write:true})) return; // 실패 시 수정칸을 닫지 않는다
     setEditId(null); load();
   };
@@ -3386,6 +3393,12 @@ function AgentListTab() {
                       {ROLES.map(r=><option key={r}>{r}</option>)}
                     </select>
                     <input type="date" value={editHireDate} onChange={e=>setEditHireDate(e.target.value)} style={{...selStyle,minWidth:160}}/>
+                    <select data-agent-console value={editEmail} onChange={e=>setEditEmail(e.target.value)} style={{...selStyle,width:150}}
+                      title="데이터 입력 «기타»(그날 새로 만든 티켓 수)를 이 계정으로 셉니다">
+                      <option value="">콘솔 계정 없음</option>
+                      {CS_USERS.map(u=><option key={u.email} value={u.email}>{u.label}</option>)}
+                      {editEmail && !CS_USERS.some(u=>u.email.toLowerCase()===editEmail.toLowerCase()) && <option value={editEmail}>{editEmail.split('@')[0]} (목록에 없음)</option>}
+                    </select>
                     <button className="btn-icon save" onClick={()=>saveEdit(a.id)}>저장</button>
                     <button className="btn-icon cancel" onClick={()=>setEditId(null)}>취소</button>
                   </div>
@@ -3401,6 +3414,9 @@ function AgentListTab() {
                     <div style={{display:'flex',gap:12,fontSize:11,color:'var(--sub)'}}>
                       {a.hire_date&&<span>입사일 <span style={{color:'var(--accent)',fontWeight:500}}>{a.hire_date}</span></span>}
                       {a.hire_date&&<span>근무 <span style={{background:'rgba(34,211,160,.1)',color:'var(--ok-ink)',padding:'1px 7px',borderRadius:10,fontSize:10,fontWeight:600}}>{calcDays(a.hire_date,null)}일</span></span>}
+                      <span data-agent-console-view style={{whiteSpace:'nowrap'}} title="데이터 입력 «기타»(그날 새로 만든 티켓 수)를 이 계정으로 셉니다">콘솔 계정 {a.console_email
+                        ? <span style={{color:'var(--accent)',fontWeight:500}}>{csShortUser(a.console_email)}</span>
+                        : <span style={{color:'var(--warn-ink)',fontWeight:500}}>없음</span>}</span>
                     </div>
                   </div>
                   <button onClick={()=>startEdit(a)} style={{padding:'4px 10px',background:'rgba(42,71,141,.15)',border:'1px solid #2A478D',color:csInk('#D2E5FF'),borderRadius:5,fontSize:11,fontWeight:500,cursor:'pointer',fontFamily:'inherit'}}>수정</button>
@@ -3529,6 +3545,41 @@ function CsDateTabInput({value, onChange, style}){
   );
 }
 
+// ★ 2026-12-14 제니 — 데이터 입력 항목 이름 옆 「?」(CsHint) 글
+const ENTRY_HINTS = {
+  inbound_calls: '고객센터로 연결된 전체 인입호\n(* 채널톡의 전체 인입 전화 수)',
+  request_calls: '상담원에게 연결된 인입호\n(* 채널톡의 상담원 별 인입 전화 수의 합계)',
+  answered_calls:'상담원에게 연결된 인입 중 응답한 호\n(* 채널톡의 상담원 별 응답 전화 수의 합계)',
+  ob_contacts:   '상담원이 OB 진행한 호\n(* 채널톡의 상담원 별 OB 수의 합계)',
+  a_inbound:     '상담원에게 연결된 인입호\n(* 채널톡의 상담원 별 인입 전화 수)',
+  a_rr:          '응대호 ÷ 인입호 × 100 (자동 계산)',
+  board:         '네이버페이 고객문의 게시판',
+  etc:           '신규 생성한 티켓 수\n· 날짜를 고르면 콘솔에서 그날 새로 만든 티켓 수를 상담원별로 채웁니다(고칠 수 있음).\n· 한 번에 여러 품목을 등록한 묶음은 1건으로 셉니다.\n· 인력 관리에서 콘솔 계정을 이어 둔 상담원만 채워집니다.',
+};
+function EntryHint({k}){
+  return <CsHint width={300}><span style={{whiteSpace:'pre-line'}}>{ENTRY_HINTS[k]}</span></CsHint>;
+}
+// 상담원별 응대율 = 응대호 ÷ 인입호 × 100 (저장하지 않고 계산)
+const calcAgentRR = (inbound, answered) => { const i=Number(inbound)||0, a=Number(answered)||0; return i?((a/i)*100).toFixed(1):''; };
+// ★ «기타» 자동 = 그날(KST) 그 계정이 새로 만든 티켓 수 · 묶음 등록은 1건(제니 12-14).
+//   묶음 등록은 메인과 서브가 같은 계정·같은 순간(몇 초 안)에 생긴다 → 그런 서브는 세지 않는다.
+//   나중에 [묶기] 로 서브가 된 티켓(만든 시각이 다르다)은 제 등록이라 센다.
+//   읽기 실패·0행(권한 없음일 수도)은 null — 칸을 채우지 않는다.
+async function csTicketsMadeByDay(ymd){
+  const {data,error} = await sb.from('cs_tickets').select('id,created_by,created_at,main_ticket_id')
+    .gte('created_at', kstFrom(ymd)).lte('created_at', kstTo(ymd)).limit(5000);
+  if(error){ console.error('[기타 자동] 티켓 읽기 실패:', error); return null; }
+  if(!data || !data.length) return null;
+  const byId = {}; data.forEach(t=>{ byId[t.id] = t; });
+  const out = {};
+  data.forEach(t=>{
+    const m = t.main_ticket_id && byId[t.main_ticket_id];
+    if(m && m.created_by===t.created_by && Math.abs(new Date(t.created_at)-new Date(m.created_at)) < 120000) return;
+    const k = String(t.created_by||'').toLowerCase(); if(!k) return;
+    out[k] = (out[k]||0) + 1;
+  });
+  return out;
+}
 function EntryPage({ editDate: propEditDate, onSaved, can }) {
   const [entryTab, setEntryTab] = useState('form');
   const [localEditDate, setLocalEditDate] = useState(null);
@@ -3587,7 +3638,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
 
     setRegisteredAgents(list);
     const init={};
-    list.forEach(a=>{init[a.id]={answered:'',ob:'',board:'',chat:'',etc:''};});
+    list.forEach(a=>{init[a.id]={inbound:'',answered:'',ob:'',board:'',chat:'',etc:''};});
     setAgentData(p=>{ const merged={...init}; Object.keys(p).forEach(k=>{if(merged[k])merged[k]=p[k];}); return merged; });
     return list;
   };
@@ -3607,7 +3658,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
       if(r1.data)setOps(r1.data);
       if(r2.data){
         const d={};
-        r2.data.forEach(a=>{ d[a.agent_name]={answered:a.answered_calls,ob:a.ob_count,board:a.board_count,chat:a.chat_count,etc:a.etc_count}; });
+        r2.data.forEach(a=>{ d[a.agent_name]={inbound:a.inbound_calls==null?'':a.inbound_calls,answered:a.answered_calls,ob:a.ob_count,board:a.board_count,chat:a.chat_count,etc:a.etc_count}; });
         // loadAgents가 반환한 list로 직접 매칭 (state 타이밍 이슈 방지)
         setAgentData(p=>{
           const merged={...p};
@@ -3631,6 +3682,24 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
     })();
   },[editDate, ops.date]);
 
+  // «기타» 자동(12-14) — 신규 입력에서 날짜를 고르면 그날 만든 티켓 수를 빈 칸에만 넣는다.
+  //   수정 모드(이미 저장한 날짜)는 저장된 값을 그대로 둔다(제니).
+  const [etcAuto,setEtcAuto]=useState({});   // agent.id → 자동 값(칸 옆 표시용)
+  useEffect(()=>{
+    setEtcAuto({});
+    if(editDate || !ops.date || !registeredAgents.length) return;
+    let dead=false;
+    (async()=>{
+      const cnt = await csTicketsMadeByDay(ops.date);
+      if(dead || !cnt) return;
+      const auto={};
+      registeredAgents.forEach(a=>{ if(a.console_email) auto[a.id]=cnt[String(a.console_email).toLowerCase()]||0; });
+      setEtcAuto(auto);
+      setAgentData(p=>{ const n={...p}; Object.keys(auto).forEach(id=>{
+        const cur=n[id]||{}; if(cur.etc===undefined||cur.etc===''||cur.etc===null) n[id]={...cur,etc:String(auto[id])}; }); return n; });
+    })();
+    return ()=>{ dead=true; };
+  },[editDate, ops.date, registeredAgents]);
   const setOpsF=(k,v)=>setOps(p=>({...p,[k]:v}));
   const setAD=(id,k,v)=>setAgentData(p=>({...p,[id]:{...p[id],[k]:v}}));
   const inputStyle={padding:'8px 12px',background:'var(--card)',border:'1px solid var(--border)',borderRadius:8,color:'var(--text)',fontSize:13,width:'100%',fontFamily:'inherit'};
@@ -3646,7 +3715,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
     if(!confirm('수정을 취소하고 데이터 내역으로 돌아갈까요?\n입력한 내용은 저장되지 않습니다.')) return;
     setOps({...EMPTY_OPS});
     const cleared={};
-    registeredAgents.forEach(a=>{cleared[a.id]={answered:'',ob:'',board:'',chat:'',etc:''};});
+    registeredAgents.forEach(a=>{cleared[a.id]={inbound:'',answered:'',ob:'',board:'',chat:'',etc:''};});
     setAgentData(cleared);
     setMsg('');
     setLocalEditDate(null);
@@ -3661,6 +3730,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
     const agentPayloads=registeredAgents.map(a=>({
       date:ops.date,
       agent_name:a.name,
+      inbound_calls:getAD(a.id,'inbound')===''?null:(Number(getAD(a.id,'inbound'))||0),
       answered_calls:Number(getAD(a.id,'answered'))||0,
       ob_count:Number(getAD(a.id,'ob'))||0,
       board_count:Number(getAD(a.id,'board'))||0,
@@ -3687,7 +3757,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
       // 폼 초기화
       setOps({...EMPTY_OPS});
       const cleared={};
-      registeredAgents.forEach(a=>{cleared[a.id]={answered:'',ob:'',board:'',chat:'',etc:''};});
+      registeredAgents.forEach(a=>{cleared[a.id]={inbound:'',answered:'',ob:'',board:'',chat:'',etc:''};});
       setAgentData(cleared);
       setMsg('');
       // 편집 모드였으면 해제
@@ -3704,7 +3774,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
     const s1=[['날짜','인입호','요청호','응대호','OB컨택호','총IN통화시간','총OUT통화시간'],['2025-04-01','100','90','88','5','02:30:00','01:00:00']];
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s1),'유선현황');
     // Sheet2: 상담원별
-    const s2=[['날짜','상담원명','응대호','OB','게시판','채팅','기타'],['2025-04-01','홍길동','22','1','8','5','0'],['2025-04-01','김철수','20','2','7','4','0']];
+    const s2=[['날짜','상담원명','인입호','응대호','OB','게시판','채팅','기타'],['2025-04-01','홍길동','25','22','1','8','5','0'],['2025-04-01','김철수','23','20','2','7','4','0']];
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s2),'상담원별');
     XLSX.writeFile(wb,'운영데이터_양식.xlsx');
   };
@@ -3765,6 +3835,8 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
         const board=Number(r['게시판'])||0, chat=Number(r['채팅'])||0, etc=Number(r['기타'])||0;
         return {
           date:rDate, agent_name:String(r['상담원명']).trim(),
+          // 인입호 열이 없는 옛 양식이면 비워 둔다(0 이 아니라 «모름»)
+          inbound_calls: (r['인입호']===undefined || r['인입호']==='') ? null : (Number(r['인입호'])||0),
           answered_calls:answered, ob_count:ob,
           board_count:board, chat_count:chat, etc_count:etc,
           // UPH 날짜 분기: 5/7부터 (응대호+OB+게시판+채팅+기타)/8, 그 전은 (응대호+게시판+채팅)/8
@@ -3812,6 +3884,9 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
   };
 
   const sumAgents=key=>registeredAgents.reduce((s,a)=>s+(Number(getAD(a.id,key))||0),0);
+  // ★ 칸 9개가 상자(660)에 들어가게 — 62 였을 때 표 671 > 상자 626 으로 가로 스크롤이 생겼다(12-14 화면으로 잼)
+  const cellIn={...inputStyle,width:54,padding:'6px 7px',fontSize:13};
+  const hd={display:'inline-flex',alignItems:'center',gap:3,whiteSpace:'nowrap'};
 
   return (
     <div>
@@ -3837,7 +3912,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
           <button className="btn-template" onClick={downloadTemplate}>⬇ 양식 다운로드</button>
           <div className="upload-desc">
             시트1 <b>유선현황</b>: 날짜/인입호/요청호/응대호/OB컨택호/총IN통화시간/총OUT통화시간{" | "}
-            시트2 <b>상담원별</b>: 날짜/상담원명/응대호/OB/게시판/채팅
+            시트2 <b>상담원별</b>: 날짜/상담원명/인입호/응대호/OB/게시판/채팅/기타
           </div>
         </div>
         {uploadMsg&&<div className={`upload-result ${uploadMsg.startsWith('✅')?'ok':'err'}`} style={{marginBottom:12}}>{uploadMsg}</div>}
@@ -3854,7 +3929,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
               <div className="entry-section-title">유선 현황</div>
               <div className="entry-grid">
                 {[{label:'인입호',k:'inbound_calls'},{label:'요청호',k:'request_calls'},{label:'응대호',k:'answered_calls'},{label:'OB 컨택호',k:'ob_contacts'}].map(f=>(
-                  <div className="entry-field" key={f.k}><label>{f.label}</label><input type="text" inputMode="numeric" value={ops[f.k]||''} onChange={e=>setOps(p=>({...p,[f.k]:e.target.value}))} style={inputStyle} placeholder="0"/></div>
+                  <div className="entry-field" key={f.k}><label style={{display:'inline-flex',alignItems:'center',gap:4}}>{f.label}<EntryHint k={f.k}/></label><input type="text" inputMode="numeric" value={ops[f.k]||''} onChange={e=>setOps(p=>({...p,[f.k]:e.target.value}))} style={inputStyle} placeholder="0"/></div>
                 ))}
               </div>
               <div className="entry-grid" style={{marginTop:8}}>
@@ -3874,13 +3949,15 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                 : <div style={{overflowX:'auto'}}>
                     <table className="agent-table">
                       <thead><tr>
-                        <th style={{minWidth:100}}>상담원명</th>
-                        <th style={{minWidth:75}}>응대호</th>
-                        <th style={{minWidth:75}}>OB</th>
-                        <th style={{minWidth:75}}>게시판</th>
-                        <th style={{minWidth:75}}>채팅</th>
-                        <th style={{minWidth:75}}>기타</th>
-                        <th style={{minWidth:90}}>UPH (자동)</th>
+                        <th style={{minWidth:80}}>상담원명</th>
+                        <th><span style={hd}>인입호<EntryHint k="a_inbound"/></span></th>
+                        <th>응대호<br/><span style={{fontSize:10,fontWeight:500,color:'var(--sub)'}}>(응답호)</span></th>
+                        <th>OB</th>
+                        <th><span style={hd}>응대율<EntryHint k="a_rr"/></span></th>
+                        <th><span style={hd}>게시판<EntryHint k="board"/></span></th>
+                        <th>채팅</th>
+                        <th><span style={hd}>기타<EntryHint k="etc"/></span></th>
+                        <th>UPH (자동)</th>
                       </tr></thead>
                       <tbody>
                         {registeredAgents.map(a=>(
@@ -3889,19 +3966,25 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                               {a.name}
                               {a._resigned&&<span style={{marginLeft:6,fontSize:10,fontWeight:600,color:'var(--red-ink)',background:'rgba(248,113,113,.12)',border:'1px solid rgba(248,113,113,.35)',borderRadius:4,padding:'1px 5px'}}>퇴사</span>}
                             </td>
-                            <td><input type="text" inputMode="numeric" value={getAD(a.id,'answered')} onChange={e=>setAD(a.id,'answered',e.target.value)} style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13}}/></td>
-                            <td><input type="text" inputMode="numeric" value={getAD(a.id,'ob')} onChange={e=>setAD(a.id,'ob',e.target.value)} style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13}}/></td>
-                            <td><input type="text" inputMode="numeric" value={getAD(a.id,'board')} onChange={e=>setAD(a.id,'board',e.target.value)} style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13}}/></td>
-                            <td><input type="text" inputMode="numeric" value={getAD(a.id,'chat')} onChange={e=>setAD(a.id,'chat',e.target.value)} style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13}}/></td>
-                            <td><input type="text" inputMode="numeric" value={getAD(a.id,'etc')} onChange={e=>setAD(a.id,'etc',e.target.value)} style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13}}/></td>
-                            <td><input type="text" value={calcUph({answered:getAD(a.id,'answered'),board:getAD(a.id,'board'),chat:getAD(a.id,'chat'),ob:getAD(a.id,'ob'),etc:getAD(a.id,'etc')}, ops.date)} readOnly style={{...inputStyle,width:70,padding:'6px 8px',fontSize:13,background:'var(--surface)',color:'var(--warn-ink)'}}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="inbound" value={getAD(a.id,'inbound')} onChange={e=>setAD(a.id,'inbound',e.target.value)} style={cellIn}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="answered" value={getAD(a.id,'answered')} onChange={e=>setAD(a.id,'answered',e.target.value)} style={cellIn}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="ob" value={getAD(a.id,'ob')} onChange={e=>setAD(a.id,'ob',e.target.value)} style={cellIn}/></td>
+                            <td><input type="text" data-ad="rr" value={(r=>r?r+'%':'')(calcAgentRR(getAD(a.id,'inbound'),getAD(a.id,'answered')))} readOnly style={{...cellIn,background:'var(--surface)',color:'var(--accent)'}}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="board" value={getAD(a.id,'board')} onChange={e=>setAD(a.id,'board',e.target.value)} style={cellIn}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="chat" value={getAD(a.id,'chat')} onChange={e=>setAD(a.id,'chat',e.target.value)} style={cellIn}/></td>
+                            <td><input type="text" inputMode="numeric" data-ad="etc" value={getAD(a.id,'etc')} onChange={e=>setAD(a.id,'etc',e.target.value)}
+                              title={etcAuto[a.id]!=null ? '자동: 이날 만든 티켓 '+etcAuto[a.id]+'건' : (a.console_email ? '' : '인력 관리에서 콘솔 계정을 이어 두면 자동으로 채워집니다')}
+                              style={{...cellIn, ...(etcAuto[a.id]!=null && String(getAD(a.id,'etc'))===String(etcAuto[a.id]) ? {color:'var(--accent)'} : {})}}/></td>
+                            <td><input type="text" value={calcUph({answered:getAD(a.id,'answered'),board:getAD(a.id,'board'),chat:getAD(a.id,'chat'),ob:getAD(a.id,'ob'),etc:getAD(a.id,'etc')}, ops.date)} readOnly style={{...cellIn,background:'var(--surface)',color:'var(--warn-ink)'}}/></td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot><tr>
                         <td style={{fontWeight:700,color:'var(--accent)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>합계</td>
+                        <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('inbound')}</td>
                         <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('answered')}</td>
                         <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('ob')}</td>
+                        <td style={{fontWeight:700,color:'var(--accent)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{(r=>r?r+'%':'')(calcAgentRR(sumAgents('inbound'),sumAgents('answered')))}</td>
                         <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('board')}</td>
                         <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('chat')}</td>
                         <td style={{fontWeight:700,color:'var(--warn-ink)',padding:'8px 10px',borderTop:'2px solid var(--primary)',background:'var(--bg)'}}>{sumAgents('etc')}</td>
