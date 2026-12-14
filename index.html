@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214n_entry_agent_name_nowrap -->
+<!-- v20261214o_rename_total_inbound -->
+<!-- (2026-12-14 o) 제니 — 유선 현황 이름: 인입호(inbound_calls) → «전체 수신호» · 요청호(request_calls) → «인입호»(DB 칸은 그대로) · 데이터 입력·데이터 내역·엑셀(새 양식 «전체 수신호» 열 · 옛 양식도 받음)·대시보드 그래프·요일별·연결률 「?」 · 요청호 「?」 = «상담원에게 연결된 호(*…합계)» · 상담원 분석 팀 응대율 대비 「?」(주의 기준) + 상태 배지 마우스오버 기준. -->
 <!-- (2026-12-14 n) 데이터 입력 상담원별 처리 현황 — 상담원명 줄바꿈 없음 · 오른쪽 칸이 표 너비만큼 넓어짐(최소 660). -->
 <!-- (2026-12-14 m) 제니 — 유선 응대율 = 응대호 ÷ 인입호 × 100 (2026-12-01 부터 · RR_FORMULA_CHANGE_DATE · 그 전은 ÷ 요청호) · 입력·업로드·대시보드 평균·월별 · 「?」 · 운영 daily_ops.response_rate 12-01 이후 다시 계산 SQL(rr_inbound_from_1201.sql) · 상담원별 응대율 칸 넓힘(100.0% 잘림). -->
 <!-- (2026-12-14 l) 데이터 내역 점검: 둘 중 하나라도 다르면 ⚠(제니 — -2 가 ✓ 로 보였다). -->
@@ -2393,9 +2394,9 @@ const getMonthRange = (y,m) => {
 
 // 대시보드 「?」(2026-12-14 제니) — CsHint 하나만 쓴다
 const DASH_HINTS = {
-  conn: '상담원 연결률 = 요청호 ÷ 인입호 × 100\n고객센터로 걸려 온 전화(인입호) 중 상담원에게 연결된 전화(요청호)의 비율이에요.\n낮으면 ARS·대기 중에 끊긴 전화가 많았다는 뜻이에요.',
+  conn: '상담원 연결률 = 인입호 ÷ 전체 수신호 × 100\n고객센터로 걸려 온 전체 전화(전체 수신호) 중 상담원에게 연결된 전화(인입호)의 비율이에요.\n낮으면 ARS·대기 중에 끊긴 전화가 많았다는 뜻이에요.',
   talk: '평균 통화시간 = 총 IN 통화시간 ÷ 유선 응대호\n응대한 전화 한 통에 평균 몇 분을 썼는지예요.',
-  weekday: '조회 기간에 유선 현황을 입력한 날만, 요일마다 인입호를 평균 냈어요.\n막대에 마우스를 올리면 그 요일이 며칠이었는지 보여요.',
+  weekday: '조회 기간에 유선 현황을 입력한 날만, 요일마다 전체 수신호를 평균 냈어요.\n막대에 마우스를 올리면 그 요일이 며칠이었는지 보여요.',
 };
 const DASH_HINT_W = {weekday:440};   // 첫 줄이 한 줄에 들도록(12-14 제니)
 function DashHint({k}){
@@ -2631,8 +2632,8 @@ function DashboardPage() {
         <div className="charts-grid">
           <div className="chart-card"><div className="chart-title">{isYearMonth?'유선 현황 (월별)':'유선 현황 (일별)'}</div><div className="chart-wrap">
             <ChartComp type="line" options={BASE_OPTS} data={{labels:chartLabels,datasets:[
-              {label:'인입호',data:opsInbound,borderColor:COLORS[0],backgroundColor:'transparent',tension:.3,pointRadius:2},
-              {label:'요청호',data:opsRequest,borderColor:COLORS[1],backgroundColor:'transparent',tension:.3,pointRadius:2},
+              {label:'전체 수신호',data:opsInbound,borderColor:COLORS[0],backgroundColor:'transparent',tension:.3,pointRadius:2},
+              {label:'인입호',data:opsRequest,borderColor:COLORS[1],backgroundColor:'transparent',tension:.3,pointRadius:2},
               {label:'응대호',data:opsAnswered,borderColor:COLORS[2],backgroundColor:'transparent',tension:.3,pointRadius:2},
               {label:'OB컨택',data:opsOb,borderColor:COLORS[3],backgroundColor:'transparent',tension:.3,pointRadius:2},
             ]}}/>
@@ -2658,9 +2659,9 @@ function DashboardPage() {
               {label:'평균 통화시간',data:opsTalk,borderColor:COLORS[5],backgroundColor:'transparent',tension:.3,pointRadius:2},
             ]}}/>
           </div></div>
-          <div className="chart-card" data-dash="weekday"><div className="chart-title" style={{display:'flex',alignItems:'center',gap:6}}>요일별 평균 인입호<DashHint k="weekday"/></div><div className="chart-wrap">
+          <div className="chart-card" data-dash="weekday"><div className="chart-title" style={{display:'flex',alignItems:'center',gap:6}}>요일별 평균 전체 수신호<DashHint k="weekday"/></div><div className="chart-wrap">
             <ChartComp type="bar" options={{...BASE_OPTS,plugins:{...BASE_OPTS.plugins,legend:{display:false},tooltip:{callbacks:{label:(ctx)=>'평균 '+ctx.parsed.y+'건 ('+wdStat[wdOrder[ctx.dataIndex]].n+'일)'}}},scales:{...BASE_OPTS.scales,y:{...BASE_OPTS.scales.y,beginAtZero:true}}}} data={{labels:wdOrder.map(w=>WD[w]),datasets:[
-              {label:'평균 인입호',data:wdOrder.map(w=>Math.round(wdStat[w].sum/wdStat[w].n*10)/10),backgroundColor:COLORS[0]},
+              {label:'평균 전체 수신호',data:wdOrder.map(w=>Math.round(wdStat[w].sum/wdStat[w].n*10)/10),backgroundColor:COLORS[0]},
             ]}}/>
           </div></div>
           <div className="chart-card"><div className="chart-title">{isYearMonth?'채널별 처리 현황 (월별 합계)':'채널별 처리 현황 (일별 합계)'}</div><div className="chart-wrap">
@@ -3629,14 +3630,14 @@ function CsDateTabInput({value, onChange, style}){
 
 // ★ 2026-12-14 제니 — 데이터 입력 항목 이름 옆 「?」(CsHint) 글
 const ENTRY_HINTS = {
-  inbound_calls: '고객센터로 연결된 전체 인입호\n(* 채널톡의 전체 인입 전화 수)',
-  request_calls: '상담원에게 연결된 인입호\n(* 채널톡의 상담원 별 인입 전화 수의 합계)',
+  inbound_calls: '고객센터로 연결된 전체 수신호\n(* 채널톡의 전체 인입 전화 수)',
+  request_calls: '상담원에게 연결된 호\n(* 채널톡의 상담원 별 인입 전화 수의 합계)',
   answered_calls:'상담원에게 연결된 인입 중 응답한 호\n(* 채널톡의 상담원 별 응답 전화 수의 합계)',
   ob_contacts:   '상담원이 OB 진행한 호\n(* 채널톡의 상담원 별 OB 수의 합계)',
   a_inbound:     '상담원에게 연결된 인입호\n(* 채널톡의 상담원 별 인입 전화 수)',
   a_rr:          '응대호 ÷ 인입호 × 100 (자동 계산)',
   board:         '네이버페이 고객문의 게시판',
-  rr_ops:        '응대호 ÷ 인입호 × 100\n· 2026-12-01 부터 이 식으로 계산합니다.\n· 그 전 날짜는 예전 식(응대호 ÷ 요청호 × 100) 그대로입니다.',
+  rr_ops:        '응대호 ÷ 전체 수신호 × 100\n· 2026-12-01 부터 이 식으로 계산합니다.\n· 그 전 날짜는 예전 식(응대호 ÷ 인입호 × 100) 그대로입니다.',
   etc:           '신규 생성한 티켓 수\n· 날짜를 고르면 콘솔에서 그날 새로 만든 티켓 수를 상담원별로 채웁니다(고칠 수 있음).\n· 한 번에 여러 품목을 등록한 묶음은 1건으로 셉니다.\n· 인력 관리에서 콘솔 계정을 이어 둔 상담원만 채워집니다.',
 };
 function EntryHint({k}){
@@ -3854,7 +3855,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
   const downloadTemplate=()=>{
     const wb=XLSX.utils.book_new();
     // Sheet1: 유선현황
-    const s1=[['날짜','인입호','요청호','응대호','OB컨택호','총IN통화시간','총OUT통화시간'],['2025-04-01','100','90','88','5','02:30:00','01:00:00']];
+    const s1=[['날짜','전체 수신호','인입호','응대호','OB컨택호','총IN통화시간','총OUT통화시간'],['2025-04-01','100','90','88','5','02:30:00','01:00:00']];
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s1),'유선현황');
     // Sheet2: 상담원별
     const s2=[['날짜','상담원명','인입호','응대호','OB','게시판','채팅','티켓'],['2025-04-01','홍길동','25','22','1','8','5','0'],['2025-04-01','김철수','23','20','2','7','4','0']];
@@ -3906,10 +3907,16 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
       };
       const opsRows=s1.map(r=>({
         date:parseDate(r['날짜']),
-        inbound_calls:Number(r['인입호'])||0, request_calls:Number(r['요청호'])||0,
+        // ★ 12-14 이름 바꿈 — «전체 수신호» 열이 있으면 새 양식(전체 수신호=inbound · 인입호=request),
+        //   없으면 옛 양식(인입호=inbound · 요청호=request). 같은 «인입호» 가 두 양식에서 뜻이 다르다.
+        ...(r['전체 수신호']!==undefined
+          ? {inbound_calls:Number(r['전체 수신호'])||0, request_calls:Number(r['인입호'])||0}
+          : {inbound_calls:Number(r['인입호'])||0, request_calls:Number(r['요청호'])||0}),
         answered_calls:Number(r['응대호'])||0, ob_contacts:Number(r['OB컨택호'])||0,
         in_call_time:parseTime(r['총IN통화시간']), out_call_time:parseTime(r['총OUT통화시간']),
-        response_rate: (()=>{ const d=parseDate(r['날짜']); const den=Number(r[rrDenomKey(d)==='inbound_calls'?'인입호':'요청호'])||0; return den?+((Number(r['응대호'])/den)*100).toFixed(1):0; })(),
+        response_rate: (()=>{ const d=parseDate(r['날짜']); const nw=r['전체 수신호']!==undefined;
+          const col = rrDenomKey(d)==='inbound_calls' ? (nw?'전체 수신호':'인입호') : (nw?'인입호':'요청호');
+          const den=Number(r[col])||0; return den?+((Number(r['응대호'])/den)*100).toFixed(1):0; })(),
       })).filter(r=>r.date&&r.date!=='undefined');
 
       const agentRows=s2.map(r=>{
@@ -3994,7 +4001,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
           </div>
           <button className="btn-template" onClick={downloadTemplate}>⬇ 양식 다운로드</button>
           <div className="upload-desc">
-            시트1 <b>유선현황</b>: 날짜/인입호/요청호/응대호/OB컨택호/총IN통화시간/총OUT통화시간{" | "}
+            시트1 <b>유선현황</b>: 날짜/전체 수신호/인입호/응대호/OB컨택호/총IN통화시간/총OUT통화시간{" | "}
             시트2 <b>상담원별</b>: 날짜/상담원명/인입호/응대호/OB/게시판/채팅/티켓
           </div>
         </div>
@@ -4011,7 +4018,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
             <div className="entry-card" style={{padding:16}}>
               <div className="entry-section-title">유선 현황</div>
               <div className="entry-grid">
-                {[{label:'인입호',k:'inbound_calls'},{label:'요청호',k:'request_calls'},{label:'응대호',k:'answered_calls'},{label:'OB 컨택호',k:'ob_contacts'}].map(f=>(
+                {[{label:'전체 수신호',k:'inbound_calls'},{label:'인입호',k:'request_calls'},{label:'응대호',k:'answered_calls'},{label:'OB 컨택호',k:'ob_contacts'}].map(f=>(
                   <div className="entry-field" key={f.k}><label style={{display:'inline-flex',alignItems:'center',gap:4}}>{f.label}<EntryHint k={f.k}/></label><input type="text" inputMode="numeric" value={ops[f.k]||''} onChange={e=>setOps(p=>({...p,[f.k]:e.target.value}))} style={inputStyle} placeholder="0"/></div>
                 ))}
               </div>
@@ -4095,7 +4102,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
 // 데이터 내역 «점검»(2026-12-14 제니 — 대시보드에서 이리로) — 같은 날 숫자끼리 맞는지
 //   상담원 인입호 합 ↔ 유선 요청호 · 상담원 응대호 합 ↔ 유선 응대호. 하나라도 다르면 ⚠.
 //   상담원 인입호를 넣은 날(2026-12-14 부터 생긴 칸)만 본다 — 그 전 날은 «-».
-const ENTRY_CHECK_HINT = '같은 날 숫자끼리 맞는지 봅니다.\n· 상담원 인입호 합 ↔ 유선 요청호\n· 상담원 응대호 합 ↔ 유선 응대호\n날짜 옆 ⚠ = 둘 중 하나라도 다른 날 · ✓ = 둘 다 같은 날. 마우스를 올리면 숫자가 보여요.\n상담원 인입호를 넣은 날(2026-12-14 부터)만 봅니다.';
+const ENTRY_CHECK_HINT = '같은 날 숫자끼리 맞는지 봅니다.\n· 상담원 인입호 합 ↔ 유선 인입호\n· 상담원 응대호 합 ↔ 유선 응대호\n날짜 옆 ⚠ = 둘 중 하나라도 다른 날 · ✓ = 둘 다 같은 날. 마우스를 올리면 숫자가 보여요.\n상담원 인입호를 넣은 날(2026-12-14 부터)만 봅니다.';
 function entryCheck(r, da){
   if(!r || r.request_calls==null) return null;
   const withInb=da.filter(a=>a.inbound_calls!=null);
@@ -4211,7 +4218,7 @@ function EntryHistorySection({ onEdit, can }) {
                   onChange={e=>{if(e.target.checked)setCheckedDates(new Set(filtered));else setCheckedDates(new Set());}}
                   style={{cursor:'pointer',width:14,height:14}}/>
               </th>
-              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>응대율</th><th>인입호</th><th>요청호</th><th>응대호(유선)</th><th>OB컨택호</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>관리</th>
+              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>응대율</th><th>전체 수신호</th><th>인입호</th><th>응대호(유선)</th><th>OB컨택호</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>관리</th>
             </tr></thead>
             <tbody>{filtered.map(date=>{
               const r=opsMap[date]||{};
@@ -4226,7 +4233,7 @@ function EntryHistorySection({ onEdit, can }) {
                   </td>
                   <td style={{whiteSpace:'nowrap'}}>{date}<span data-entry-check={date} style={{marginLeft:6}}>{(()=>{ const c=entryCheck(r, da);
                     if(!c) return null;
-                    const txt='상담원 인입호 합 '+c.aInb+' · 유선 요청호 '+c.req+' (차이 '+(c.aInb-c.req>0?'+':'')+(c.aInb-c.req)+')\n상담원 응대호 합 '+c.aAns+' · 유선 응대호 '+c.ans+' (차이 '+(c.aAns-c.ans>0?'+':'')+(c.aAns-c.ans)+')';
+                    const txt='상담원 인입호 합 '+c.aInb+' · 유선 인입호 '+c.req+' (차이 '+(c.aInb-c.req>0?'+':'')+(c.aInb-c.req)+')\n상담원 응대호 합 '+c.aAns+' · 유선 응대호 '+c.ans+' (차이 '+(c.aAns-c.ans>0?'+':'')+(c.aAns-c.ans)+')';
                     return c.bad
                       ? <span className="badge badge-red" title={txt} style={{cursor:'help',padding:'1px 5px'}}>⚠</span>
                       : <span title={txt} style={{color:'var(--ok-ink)',fontSize:12,cursor:'help'}}>✓</span>; })()}</span></td>
@@ -11821,7 +11828,7 @@ function AgentAnalysisPage(){
             <span style={{textAlign:'right'}}>인입호</span>
             <span style={{textAlign:'right'}}>응대호</span>
             <span style={{textAlign:'right',display:'inline-flex',justifyContent:'flex-end',alignItems:'center',gap:4}}>응대율<CsHint width={280}>기간 응대호 합 ÷ 인입호 합 × 100. 인입호를 넣은 날만 셉니다(2026-12-14 부터 생긴 칸).</CsHint></span>
-            <span style={{textAlign:'right'}}>팀 응대율 대비</span>
+            <span style={{textAlign:'right',display:'inline-flex',justifyContent:'flex-end',alignItems:'center',gap:4}}>팀 응대율 대비<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{'내 응대율 − 팀 응대율 (%p)\n팀 응대율 = 이 기간 상담원 응대호 합 ÷ 상담원 인입호 합 × 100\n팀 응대율보다 '+CS_RR_WARN_GAP+'%p 이상 낮으면 «⚠ 주의» 로 표시합니다.'}</span></CsHint></span>
             <span style={{textAlign:'center',display:'inline-flex',justifyContent:'center',alignItems:'center',gap:4}}>상태<CsHint width={420}><span style={{whiteSpace:'pre-line'}}>{'⚠ 하락 — 일평균이 직전 같은 기간보다 15% 이상 줄었을 때\n⚠ 주의 — 일평균이 전체 평균보다 15% 이상 낮거나, 응대율이 팀 응대율보다 '+CS_RR_WARN_GAP+'%p 이상 낮을 때\n우수 — 일평균이 전체 평균보다 20% 이상 높고 주의할 것이 없을 때\n오른쪽 «판정 이유» 에 왜 그 상태인지 적혀 있어요.'}</span></CsHint></span>
             <span>판정 이유</span>
           </div>
@@ -11848,8 +11855,8 @@ function AgentAnalysisPage(){
                 <span style={{...num,color:r.rrGap==null?'var(--sub)':(gapLow?'var(--red-ink)':(r.rrGap>=1?'var(--ok-ink)':'var(--flat-ink)'))}}>
                   {r.rrGap==null?'-':((r.rrGap>0?'+':'')+r.rrGap.toFixed(1)+'%p')}</span>
                 <span style={{textAlign:'center'}}>
-                  <span data-aa-status
-                    style={{background:r.statusBg,color:r.statusColor,padding:'2px 8px',borderRadius:4,fontSize:10,fontWeight:600,whiteSpace:'nowrap'}}>{r.status}</span>
+                  <span data-aa-status title={r.status==='⚠ 주의' ? '⚠ 주의 기준 — 일평균이 전체 평균보다 15% 이상 낮거나, 응대율이 팀 응대율보다 '+CS_RR_WARN_GAP+'%p 이상 낮을 때' : (r.status==='⚠ 하락' ? '⚠ 하락 기준 — 일평균이 직전 같은 기간보다 15% 이상 줄었을 때' : (r.status==='우수' ? '우수 기준 — 일평균이 전체 평균보다 20% 이상 높고 주의할 것이 없을 때' : undefined))}
+                    style={{cursor:r.isLow||r.status==='우수'?'help':undefined,background:r.statusBg,color:r.statusColor,padding:'2px 8px',borderRadius:4,fontSize:10,fontWeight:600,whiteSpace:'nowrap'}}>{r.status}</span>
                 </span>
                 <span data-aa-why style={{fontSize:11.5,lineHeight:1.5,color:r.isLow?'var(--text)':'var(--sub)'}}>{r.why.map((w,i)=><div key={i}>{r.why.length>1?'· ':''}{w}</div>)}</span>
               </div>
