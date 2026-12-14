@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214k_dash_agent_trend_check_move -->
+<!-- v20261214l_entry_check_exact -->
+<!-- (2026-12-14 l) 데이터 내역 점검: 둘 중 하나라도 다르면 ⚠(제니 — -2 가 ✓ 로 보였다). -->
 <!-- (2026-12-14 k) 제니 — 요일별 「?」 넓힘(첫 줄 한 줄) · 입력 값 점검 = 대시보드에서 빼고 데이터 입력 › 데이터 내역 표 날짜 옆 ⚠/✓(마우스 = 숫자 · 날짜 「?」) · 대시보드 «상담원별 일별/월별 추이» [응대호/응대율] · 상담원 분석 상태 오른쪽 «판정 이유» 글. -->
 <!-- (2026-12-14 j) 📊 대시보드(제니) — 평균 응대율 = 기간 응대호 합 ÷ 요청호 합(월별 응대율도) · 상담원 연결률(요청호÷인입호) 카드+추이「?」 · 평균 통화시간(IN 통화시간÷응대호) 카드+추이 · 요일별 평균 인입호 막대 · 입력 값 점검 표(상담원 인입호 합↔요청호 · 응대호 합↔유선 응대호 · 제니가 보고 정함) · «기타» → «티켓»(etc_count 뜻인 곳만 · 엑셀 옛 «기타» 열도 받음) · 상담원 분석: 처리량·인입호 모두 0 인 행은 근무일 아님(골디 하락·벨 우수 물음). -->
 <!-- (2026-12-14 i) 📈 상담원 분석(제니 1·2·3·5) — 처리량에 기타 포함(UPH 와 같은 다섯) · 일평균 = 근무일(입력한 날)로 나눔 · 평균·과거 대비도 일평균끼리 · 인입호·응대호·응대율(합÷합 · 인입호 넣은 날만)·팀 응대율 대비 칸 · 응대율이 팀보다 10%p 이상 낮으면 ⚠ 주의(상태에 마우스 = 이유) · 일별 차트 [처리량/응대율] 전환. -->
@@ -4082,9 +4083,9 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
 
 // ── ENTRY HISTORY SECTION ──────────────────────
 // 데이터 내역 «점검»(2026-12-14 제니 — 대시보드에서 이리로) — 같은 날 숫자끼리 맞는지
-//   상담원 인입호 합 ↔ 유선 요청호 · 상담원 응대호 합 ↔ 유선 응대호. 차이가 2건 넘고 5% 넘으면 ⚠.
+//   상담원 인입호 합 ↔ 유선 요청호 · 상담원 응대호 합 ↔ 유선 응대호. 하나라도 다르면 ⚠.
 //   상담원 인입호를 넣은 날(2026-12-14 부터 생긴 칸)만 본다 — 그 전 날은 «-».
-const ENTRY_CHECK_HINT = '같은 날 숫자끼리 맞는지 봅니다.\n· 상담원 인입호 합 ↔ 유선 요청호\n· 상담원 응대호 합 ↔ 유선 응대호\n날짜 옆 ⚠ = 차이가 2건 넘고 5% 넘는 날 · ✓ = 맞는 날. 마우스를 올리면 숫자가 보여요.\n상담원 인입호를 넣은 날(2026-12-14 부터)만 봅니다.';
+const ENTRY_CHECK_HINT = '같은 날 숫자끼리 맞는지 봅니다.\n· 상담원 인입호 합 ↔ 유선 요청호\n· 상담원 응대호 합 ↔ 유선 응대호\n날짜 옆 ⚠ = 둘 중 하나라도 다른 날 · ✓ = 둘 다 같은 날. 마우스를 올리면 숫자가 보여요.\n상담원 인입호를 넣은 날(2026-12-14 부터)만 봅니다.';
 function entryCheck(r, da){
   if(!r || r.request_calls==null) return null;
   const withInb=da.filter(a=>a.inbound_calls!=null);
@@ -4092,8 +4093,8 @@ function entryCheck(r, da){
   const aInb=withInb.reduce((s,a)=>s+(Number(a.inbound_calls)||0),0);
   const aAns=da.reduce((s,a)=>s+(Number(a.answered_calls)||0),0);
   const req=Number(r.request_calls)||0, ans=Number(r.answered_calls)||0;
-  const off=(x,y)=> Math.abs(x-y)>2 && Math.abs(x-y) > Math.max(x,y)*0.05;
-  return {req, aInb, ans, aAns, bad: off(aInb,req) || off(aAns,ans)};
+  // ★ 12-14 제니 — 둘 중 하나라도 «1이라도» 다르면 ⚠ (전엔 2건·5% 넘어야 띄워 -2 가 ✓ 로 보였다)
+  return {req, aInb, ans, aAns, bad: aInb!==req || aAns!==ans};
 }
 function EntryHistorySection({ onEdit, can }) {
   // ★ 자식 기본값은 «못 한다» 쪽이다 — prop 을 빠뜨렸을 때 열리는 쪽으로 넘어지면
