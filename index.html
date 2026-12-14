@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214g_entry_hints_agent_inbound -->
+<!-- v20261214h_notice_audience -->
+<!-- (2026-12-14 h) 📢 공지 «노출 대상»(제니) — 쓰기 상자 체크 전체·운영팀·센터장·CS매니저(셋 다 = 전체) · console_notices.audience(null=전체) · 읽기 정책도 좁힘(운영팀은 늘 모두) · 기능 업데이트(CS_RELEASE_NOTES)도 audience 로 거름 · 머리줄 «👁 운영팀·센터장» 표시. 데이터 입력 공지 v20261214h = 운영팀·센터장. ★ 운영은 SQL 먼저(sql/console_notices_audience.sql). -->
 <!-- (2026-12-14 g) ✍️ 데이터 입력(제니): 유선 현황 인입호·요청호·응대호·OB 컨택호 「?」 · 상담원별 처리 현황 = 인입호(새 칸 agent_daily_ops.inbound_calls)·응대호(응답호)·OB·응대율(응대호÷인입호×100 자동 · 저장 안 함)·게시판「?」·채팅·기타「?」·UPH · 기타 = 신규 입력에서 날짜 고르면 그날 만든 티켓 수(묶음 등록 1건 · 빈 칸만 · 고칠 수 있음 · 수정 모드는 저장값) · 인력 관리에 «콘솔 계정» 잇기(agents.console_email). 엑셀 양식 상담원별에 인입호 열. ★ 운영은 SQL 먼저(sql/agents_console_email_inbound.sql) + mask_only. -->
 <!-- (2026-12-14 f) 🎫 메인 품목 규칙(제니 · #2404 묶음) — 옵션 «본품» → 상품명이 «추가_» 로 시작하지 않는 것 → 품목번호가 가장 낮은 것(csPickMainItem · 등록·[묶기] 자동 메인 함께). 기존 티켓·묶음은 안 바꿈. SQL 없음. -->
 <!-- (2026-12-14 d) 📢 [공지 사항] 처음엔 가장 최근 글 하나만 펼침(나머지 접힘) · 머리에 [전체 접기 ▴]/[전체 펼치기 ▾](보이는 글 기준 · 펼치면 읽음). SQL 없음. -->
@@ -42847,6 +42848,12 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
 const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
+  {ver:'v20261214h', at:'2026-12-14T18:00:00+09:00', audience:['master','manager'], title:'대시보드 › 데이터 입력이 조금 바뀌었어요',
+   body:'• **유선 현황** 인입호·요청호·응대호·OB 컨택호 이름 옆 **「?」** 에 무엇을 넣는지 적어 두었어요.\n'
+     +'• **상담원별 처리 현황** 칸이 **인입호 · 응대호(응답호) · OB · 응대율 · 게시판 · 채팅 · 기타 · UPH** 로 바뀌었어요. 응대율은 (응대호 ÷ 인입호) × 100 으로 저절로 계산돼요.\n'
+     +'• **기타** 는 날짜를 고르면 그날 콘솔에서 새로 만든 티켓 수가 상담원별로 저절로 들어가요(묶음 등록은 1건 · 고칠 수 있어요).\n'
+     +'• 기타가 저절로 들어가려면 **인력 관리 › [수정]** 에서 상담원마다 **콘솔 계정** 을 한 번 골라 주세요.\n'
+     +'• 엑셀 양식 «상담원별» 시트에 **인입호** 열이 생겼어요. 새 양식을 내려받아 써 주세요.'},
   {ver:'v20261211r', at:'2026-12-11T19:35:00+09:00', title:'메뉴가 조금 달라졌어요',
    body:'• **CS 관리 › «티켓 목록»** 이 **«티켓 관리»** 로 이름이 바뀌었어요.\n'
       + '• 티켓 관리 표 바로 위에 **건수**와 **쪽 넘기기(◀ 1 / 4 ▶)** 가 생겼어요. 쪽을 넘기면 화면 맨 위로 올라가요.\n'
@@ -42869,23 +42876,33 @@ function csNoticeAuthor(email){
   const r = u && ROLE_LABEL[u.role];
   return r ? '['+r+'] '+name : name;
 }
-function csNoticeItems(rows){
+// ★ 노출 대상(2026-12-14 제니) — audience = 볼 권한 목록(master·manager·crew) · null/빈 것 = 전체.
+//   직접 쓴 공지는 DB 읽기 정책이 먼저 거른다(console_notices_audience.sql) · 기능 업데이트(코드)는 여기서 거른다.
+//   운영팀(master)은 쓰고 고치는 사람이라 언제나 모두 본다.
+function csNoticeVisible(n, role){
+  return role==='master' || !n.audience || !n.audience.length || n.audience.indexOf(role)>=0;
+}
+function csNoticeAudienceLabel(aud){
+  return (!aud || !aud.length) ? '전체' : CS_ROLE_IDS.filter(r=>aud.indexOf(r)>=0).map(r=>ROLE_LABEL[r]).join('·');
+}
+function csNoticeItems(rows, role){
   const rel = CS_RELEASE_NOTES.map(n=>({key:'r:'+n.ver, kind:'release', title:n.title, body:n.body,
-    pinned:false, at:n.at, by:CS_RELEASE_AUTHOR}));
+    pinned:false, at:n.at, by:CS_RELEASE_AUTHOR, audience:n.audience||null}));
   const own = (rows||[]).map(n=>({key:'n:'+n.id, id:n.id, kind:'notice', title:n.title, body:n.body||'',
-    pinned:!!n.pinned, at:n.created_at, by:n.created_by,
+    pinned:!!n.pinned, at:n.created_at, by:n.created_by, audience:(n.audience && n.audience.length) ? n.audience : null,
     editedAt:(n.updated_at && n.updated_by) ? n.updated_at : null, editedBy:n.updated_by||null}));
-  return own.concat(rel).sort((a,b)=> (Number(b.pinned)-Number(a.pinned)) || (new Date(b.at)-new Date(a.at)));
+  return own.concat(rel).filter(n=>csNoticeVisible(n, role))
+    .sort((a,b)=> (Number(b.pinned)-Number(a.pinned)) || (new Date(b.at)-new Date(a.at)));
 }
 function csNoticeFresh(n){ return (Date.now() - new Date(n.at).getTime()) < CS_NOTICE_DAYS*86400000; }
 // 공지 목록·읽음 — App 이 한 번 들고 화면(NoticesPage)·접속 창·종에 나눠 준다.
-function useCsNotices(email){
+function useCsNotices(email, role){
   const [rows,setRows] = useState(null);       // null = 아직 · [] = 없음
   const [err,setErr] = useState(null);
   const load = useCallback(async ()=>{
     if(!email) return;
     const {data,error} = await sb.from('console_notices')
-      .select('id,title,body,pinned,created_by,created_at,updated_by,updated_at')
+      .select('id,title,body,pinned,audience,created_by,created_at,updated_by,updated_at')
       .order('created_at',{ascending:false}).limit(300);
     if(error){ console.error('[공지] 읽기 실패:', error); setErr(error.message||String(error)); setRows(r=>r||[]); return; }
     setErr(null); setRows(data||[]);
@@ -42914,7 +42931,7 @@ function useCsNotices(email){
     setHide(s=>{ const m = Array.from(new Set(readLs(lsHide).concat(s, dbH))); return m.length===s.length ? s : m; });
     setMerged(true);
   },[pref.loaded, email]);
-  const items = useMemo(()=>csNoticeItems(rows), [rows]);
+  const items = useMemo(()=>csNoticeItems(rows, role), [rows, role]);
   const unread = useMemo(()=> rows===null ? [] : items.filter(n=>csNoticeFresh(n) && seen.indexOf(n.key)<0), [items, seen, rows]);
   // 접속 창에 띄울 것 = 최근 공지 중 «다시 보지 않기» 안 한 것(읽었어도 띄운다 — 제니 12-14)
   const popList = useMemo(()=> rows===null ? [] : items.filter(n=>csNoticeFresh(n) && hide.indexOf(n.key)<0), [items, hide, rows]);
@@ -42946,6 +42963,9 @@ function CsNoticeHead({n}){
         background:'rgba(42,71,141,.12)',color:'var(--accent)',border:'1px solid rgba(42,71,141,.35)'}}>기능 업데이트</span>}
       {n.pinned && <span style={{padding:'1px 7px',borderRadius:10,fontSize:10.5,fontWeight:700,
         background:'rgba(246,173,9,.14)',color:'var(--warn-ink)',border:'1px solid rgba(246,173,9,.5)'}}>📌 고정</span>}
+      {n.audience && n.audience.length>0 && <span data-notice-aud-chip title="이 권한에만 보이는 공지입니다(운영팀은 늘 봅니다)"
+        style={{padding:'1px 7px',borderRadius:10,fontSize:10.5,fontWeight:700,
+        background:'color-mix(in srgb, var(--sub) 12%, transparent)',color:'var(--text)',border:'1px solid var(--border)'}}>👁 {csNoticeAudienceLabel(n.audience)}</span>}
       {n.editedAt && <span title={'고친 사람: '+csNoticeAuthor(n.editedBy)}>· 고침 {kstMin(n.editedAt)}</span>}
     </div>
   );
@@ -43157,7 +43177,7 @@ function NoticesPage({notices, role}){
   const canWrite = role==='master';
   const {items, unread, err, load, markSeen, rows} = notices;
   const [open,setOpen] = useState({});          // key → 펼침
-  const [edit,setEdit] = useState(null);        // null | {id?, title, body, pinned}
+  const [edit,setEdit] = useState(null);        // null | {id?, title, body, pinned, audience}
   const [busy,setBusy] = useState(false);
   const unreadKeys = new Set(unread.map(n=>n.key));
   // 날짜·검색(12-14 제니) — 기간 칩(전체·7일·30일·90일) 또는 직접 날짜 · 검색은 제목·내용·글쓴이
@@ -43201,10 +43221,10 @@ function NoticesPage({notices, role}){
     const email = me && me.email;
     let res;
     if(edit.id){
-      res = await sb.from('console_notices').update({title, body:edit.body||'', pinned:!!edit.pinned,
+      res = await sb.from('console_notices').update({title, body:edit.body||'', pinned:!!edit.pinned, audience:(edit.audience&&edit.audience.length)?edit.audience:null,
         updated_by: email, updated_at: new Date().toISOString()}).eq('id', edit.id).select('id');
     }else{
-      res = await sb.from('console_notices').insert({title, body:edit.body||'', pinned:!!edit.pinned,
+      res = await sb.from('console_notices').insert({title, body:edit.body||'', pinned:!!edit.pinned, audience:(edit.audience&&edit.audience.length)?edit.audience:null,
         created_by: email}).select('id');
     }
     setBusy(false);
@@ -43247,7 +43267,7 @@ function NoticesPage({notices, role}){
             style={sbtn(false)}>{anyOpen ? '전체 접기 ▴' : '전체 펼치기 ▾'}</button>;
         })()}
         {unread.length>0 && <button onClick={()=>markSeen(unread.map(n=>n.key))} style={sbtn(false)}>모두 읽음 ({unread.length})</button>}
-        {canWrite && !edit && <button data-notice-new onClick={()=>setEdit({title:'',body:'',pinned:false})} style={sbtn(true)}>+ 공지 쓰기</button>}
+        {canWrite && !edit && <button data-notice-new onClick={()=>setEdit({title:'',body:'',pinned:false,audience:null})} style={sbtn(true)}>+ 공지 쓰기</button>}
       </div>
       {err && <div style={{marginBottom:12,fontSize:12,color:'var(--danger,#E11D48)'}}>직접 쓴 공지를 읽지 못했습니다: {err}</div>}
       {edit && (
@@ -43256,10 +43276,27 @@ function NoticesPage({notices, role}){
           <input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})} placeholder="제목" maxLength={200}
             data-notice-title style={{...field,marginBottom:8,fontWeight:600}}/>
           <CsNoticeEditor value={edit.body} onChange={b=>setEdit(ed=>({...ed,body:b}))} field={field}/>
+            {/* 노출 대상(12-14 제니) — 전체 · 운영팀 · 센터장 · CS매니저. 권한을 하나라도 고르면 «전체» 가 풀리고,
+                다 풀면 «전체» 로 돌아간다. 운영팀은 고르지 않아도 늘 본다(쓰고 고치는 사람). */}
+            <div data-notice-aud style={{display:'flex',alignItems:'center',gap:14,fontSize:12,color:CS_WRITE.text,marginTop:10,whiteSpace:'nowrap'}}>
+              <span style={{fontWeight:700}}>노출 대상</span>
+              {[{id:'all',label:'전체'}].concat(CS_ROLES).map(r=>{
+                const aud = edit.audience || [];
+                const on = r.id==='all' ? !aud.length : aud.indexOf(r.id)>=0;
+                const flip = ()=>{
+                  if(r.id==='all'){ setEdit({...edit,audience:null}); return; }
+                  const next = on ? aud.filter(x=>x!==r.id) : aud.concat([r.id]);
+                  // 셋 다 고르면 «전체» 와 같다
+                  setEdit({...edit,audience: (!next.length || next.length===CS_ROLE_IDS.length) ? null : CS_ROLE_IDS.filter(x=>next.indexOf(x)>=0)});
+                };
+                return <label key={r.id} data-notice-aud-opt={r.id} style={{display:'inline-flex',alignItems:'center',gap:5,cursor:'pointer'}}>
+                  <input type="checkbox" checked={on} onChange={flip}/>{r.label}</label>;
+              })}
+            </div>
           <div style={{display:'flex',alignItems:'center',gap:10,marginTop:10}}>
             <label style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12,color:CS_WRITE.text,cursor:'pointer'}}>
               <input type="checkbox" checked={!!edit.pinned} onChange={e=>setEdit({...edit,pinned:e.target.checked})}/> 맨 위에 고정</label>
-            <span style={{fontSize:11,color:CS_WRITE.sub}}>올리면 다른 사람이 다음 접속 때(이미 접속해 있으면 20초쯤 뒤 종에) 보게 됩니다.</span>
+            <span style={{fontSize:11,color:CS_WRITE.sub}}>올리면 {(edit.audience&&edit.audience.length) ? csNoticeAudienceLabel(edit.audience)+' 권한이' : '다른 사람이'} 다음 접속 때(이미 접속해 있으면 20초쯤 뒤 종에) 보게 됩니다.</span>
             <span style={{flex:1}}/>
             <button onClick={()=>setEdit(null)} disabled={busy} style={sbtn(false)}>취소</button>
             <button data-notice-save onClick={save} disabled={busy} style={sbtn(true)}>{busy?'저장 중…':(edit.id?'고치기':'올리기')}</button>
@@ -43315,7 +43352,7 @@ function NoticesPage({notices, role}){
                 <CsNoticeBody text={n.body}/>
                 {canWrite && n.kind==='notice' && (
                   <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:10}}>
-                    <button onClick={()=>setEdit({id:n.id,title:n.title,body:n.body,pinned:n.pinned})} style={sbtn(false)}>고치기</button>
+                    <button onClick={()=>setEdit({id:n.id,title:n.title,body:n.body,pinned:n.pinned,audience:n.audience})} style={sbtn(false)}>고치기</button>
                     <button onClick={()=>remove(n)} style={{...sbtn(false),color:'var(--danger,#E11D48)'}}>지우기</button>
                   </div>
                 )}
@@ -43732,7 +43769,7 @@ function App() {
   const [alerts,setAlerts]=useState([]);
   const [bellOpen,setBellOpen]=useState(false);
   // ── 공지 사항(2026-12-10) — 안 읽은 공지는 종에 한 줄 + 접속 때 창 ──
-  const notices = useCsNotices(me ? myEmail : '');
+  const notices = useCsNotices(me ? myEmail : '', me ? me.console_role : '');
   const bellItems = notices.unread.length
     ? alerts.concat([{key:'__notices', text:'📢 안 읽은 공지가 '+notices.unread.length+'건 있습니다.', where:'공지 사항', page:'notices'}])
     : alerts;
