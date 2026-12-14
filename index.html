@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214a_settle_same_supplier_ship -->
+<!-- v20261214b_notice_popup_hide -->
+<!-- (2026-12-14 b) 📢 접속 공지 창 [다시 보지 않기](제니) — 켜고 닫으면 그 공지는 창에 다시 안 뜸(새 공지만) · 안 켜면 다음 접속에 또 뜸 · prefs.noticeSeen {keys, hide} + 이 PC 사본. 함께 고침: 새로 열 때 읽음 기록을 다 읽기 전에 창이 떠 같은 공지가 매번 뜨던 것(email 늦게 옴 · DB 합치기 전 판단). SQL 없음. -->
 <!-- (2026-12-14 a) 💡 정산 제안에 «같은 공급사 다른 반품에서 배송비를 뺐습니다» 안내(제니 · 반품 배송비 차감은 공급사 단위로 한쪽 품목 클레임에서) — settle-claim-lookup 이 같은 주문 다른 반품·교환 중 배송비 뺀 것(품목·카페24 공급사 코드)을 돌려주고, 화면은 같은 공급사만 · 그 품목 티켓 #N 링크 또는 «티켓 없음» · 금액 칸은 안 건드림. SQL 없음 · 엣지 함수 dev 배포. -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
@@ -42752,6 +42753,9 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
 const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
+  {ver:'v20261214b', at:'2026-12-14T16:00:00+09:00', title:'공지 창 «다시 보지 않기» · 정산 제안 안내',
+   body:'• 접속할 때 뜨는 공지 창 왼쪽 아래 **[다시 보지 않기]** 를 체크하고 닫으면, 그 공지는 다시 뜨지 않아요. 새 공지가 올라오면 새 공지만 떠요.\n'
+     +'• 티켓 **💡 정산 제안** 에서, 같은 주문·같은 공급사의 다른 반품에 배송비가 차감됐으면 노란 안내가 떠요. 그 품목 티켓으로 가는 링크(없으면 «그 품목 티켓 없음»)도 함께 보여요.'},
   {ver:'v20261211r', at:'2026-12-11T19:35:00+09:00', title:'메뉴가 조금 달라졌어요',
    body:'• **CS 관리 › «티켓 목록»** 이 **«티켓 관리»** 로 이름이 바뀌었어요.\n'
       + '• 티켓 관리 표 바로 위에 **건수**와 **쪽 넘기기(◀ 1 / 4 ▶)** 가 생겼어요. 쪽을 넘기면 화면 맨 위로 올라가요.\n'
@@ -42797,29 +42801,47 @@ function useCsNotices(email){
   },[email]);
   useEffect(()=>{ load(); },[load]);
   useCsLive(['console_notices'], load);
+  // ★ 12-14 제니 «접속 때마다 같은 공지 창이 뜬다» → 원인 둘:
+  //   ① 첫 그림 땐 email 이 '' 라 이 PC 사본을 엉뚱한 열쇠('cs_notice_seen:')에서 읽고, email 이 와도 다시 안 읽었다.
+  //   ② DB 읽음을 합치는 것보다 접속 창 판단이 «같은 순간» 먼저 돌아 옛 읽음으로 셌다.
+  //   → 사본은 email 이 바뀔 때 다시 읽고, DB 를 합친 «뒤» 에만 loaded.
+  // ★ 12-14 제니 «다시 보지 않기» — 읽음(seen · 뱃지·종)과 따로 «창 다시 안 띄움»(hide). 둘 다 prefs.noticeSeen 한 값에
+  //   {keys, hide} 로 넣는다(따로 두면 두 저장이 같은 줄을 서로 덮을 수 있다).
   const lsKey = 'cs_notice_seen:'+(email||'');
+  const lsHide = 'cs_notice_hide:'+(email||'');
   const pref = useCsPrefKey(email, 'noticeSeen');
-  const [seen,setSeen] = useState(()=>{ try{ return JSON.parse(localStorage.getItem(lsKey)||'[]')||[]; }catch(_e){ return []; } });
+  const readLs = (k)=>{ try{ const v = JSON.parse(localStorage.getItem(k)||'[]'); return Array.isArray(v) ? v : []; }catch(_e){ return []; } };
+  const [seen,setSeen] = useState(()=> readLs(lsKey));
+  const [hide,setHide] = useState(()=> readLs(lsHide));
+  const [merged,setMerged] = useState(false);
+  useEffect(()=>{ setSeen(readLs(lsKey)); setHide(readLs(lsHide)); setMerged(false); },[lsKey]);
   useEffect(()=>{
-    if(!pref.loaded) return;
-    const db = (pref.value && Array.isArray(pref.value.keys)) ? pref.value.keys : [];
-    setSeen(s=>{ const m = Array.from(new Set(s.concat(db))); return m.length===s.length ? s : m; });
-  },[pref.loaded]);
+    if(!email || !pref.loaded) return;
+    const v = pref.value || {};
+    const db = Array.isArray(v.keys) ? v.keys : [], dbH = Array.isArray(v.hide) ? v.hide : [];
+    setSeen(s=>{ const m = Array.from(new Set(readLs(lsKey).concat(s, db))); return m.length===s.length ? s : m; });
+    setHide(s=>{ const m = Array.from(new Set(readLs(lsHide).concat(s, dbH))); return m.length===s.length ? s : m; });
+    setMerged(true);
+  },[pref.loaded, email]);
   const items = useMemo(()=>csNoticeItems(rows), [rows]);
   const unread = useMemo(()=> rows===null ? [] : items.filter(n=>csNoticeFresh(n) && seen.indexOf(n.key)<0), [items, seen, rows]);
-  const markSeen = useCallback((keys)=>{
-    setSeen(s=>{
-      const add = keys.filter(k=>s.indexOf(k)<0);
-      if(!add.length) return s;
-      // ★ 오래된 열쇠는 버린다(목록에 없는 것) — 끝없이 자라지 않게. 목록을 아직 못 읽었으면 버리지 않는다.
-      const live = new Set(items.map(n=>n.key));
-      const next = s.concat(add).filter(k=> rows===null || live.has(k)).slice(-300);
-      try{ localStorage.setItem(lsKey, JSON.stringify(next)); }catch(_e){}
-      pref.put({keys: next});
-      return next;
-    });
-  },[items, rows, lsKey, pref.put]);
-  return {rows, items, unread, err, load, markSeen, loaded: rows!==null && pref.loaded};
+  // 접속 창에 띄울 것 = 최근 공지 중 «다시 보지 않기» 안 한 것(읽었어도 띄운다 — 제니 12-14)
+  const popList = useMemo(()=> rows===null ? [] : items.filter(n=>csNoticeFresh(n) && hide.indexOf(n.key)<0), [items, hide, rows]);
+  const seenRef = useRef(seen), hideRef = useRef(hide);
+  seenRef.current = seen; hideRef.current = hide;
+  const markSeen = useCallback((keys, opts)=>{
+    // ★ 오래된 열쇠는 버린다(목록에 없는 것) — 끝없이 자라지 않게. 목록을 아직 못 읽었으면 버리지 않는다.
+    const live = new Set(items.map(n=>n.key));
+    const grow = (s)=>{ const add = keys.filter(k=>s.indexOf(k)<0);
+      return add.length ? s.concat(add).filter(k=> rows===null || live.has(k)).slice(-300) : s; };
+    const ns = grow(seenRef.current), nh = (opts && opts.hide) ? grow(hideRef.current) : hideRef.current;
+    if(ns===seenRef.current && nh===hideRef.current) return;
+    seenRef.current = ns; hideRef.current = nh;
+    setSeen(ns); setHide(nh);
+    try{ localStorage.setItem(lsKey, JSON.stringify(ns)); localStorage.setItem(lsHide, JSON.stringify(nh)); }catch(_e){}
+    pref.put({keys: ns, hide: nh});
+  },[items, rows, lsKey, lsHide, pref.put]);
+  return {rows, items, unread, popList, err, load, markSeen, loaded: rows!==null && pref.loaded && merged};
 }
 
 // 공지 한 건(목록·접속 창이 함께 쓴다)
@@ -42989,9 +43011,14 @@ function CsNoticeEditor({value, onChange, field}){
 
 // 접속 때 «안 읽은 공지» 창 — 이 브라우저 창에서 한 번 보인 공지는 다시 띄우지 않는다(sessionStorage).
 //   [확인] = 모두 읽음. 바깥을 눌러도 닫히지 않는다(못 보고 지나가면 안 되므로) — Esc·[확인]만.
+// ★ 12-14 제니 — [다시 보지 않기] 를 켜고 닫으면 이 공지들은 접속 창에 다시 안 뜬다(새 공지만 뜬다).
+//   안 켜고 닫으면 읽음만 남고 다음 접속에 또 뜬다. Enter = [확인](체크 상태 그대로) · Esc = 체크 없이 닫기.
 function CsNoticePopup({list, onDone, onOpenPage}){
+  const [hide,setHide] = useState(false);
   useEffect(()=>{
-    const onKey = (e)=>{ if(e.key==='Escape' || e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); onDone(); } };
+    const onKey = (e)=>{
+      if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); onDone(false); }
+      else if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); onDone(hide); } };
     document.addEventListener('keydown', onKey, true);
     return ()=> document.removeEventListener('keydown', onKey, true);
   });
@@ -43003,7 +43030,7 @@ function CsNoticePopup({list, onDone, onOpenPage}){
         boxShadow:'0 12px 40px rgba(0,0,0,.35)',fontFamily:'inherit'}}>
         <div style={{padding:'18px 22px 10px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'center',gap:8}}>
           <span style={{fontSize:16,lineHeight:1}}>📢</span>
-          <span style={{fontSize:15,fontWeight:700}}>새 공지 {list.length}건</span>
+          <span style={{fontSize:15,fontWeight:700}}>공지 {list.length}건</span>
         </div>
         <div style={{padding:'6px 22px',overflowY:'auto',minHeight:0}}>
           {list.map((n,i)=>(
@@ -43014,11 +43041,17 @@ function CsNoticePopup({list, onDone, onOpenPage}){
             </div>
           ))}
         </div>
-        <div style={{display:'flex',justifyContent:'flex-end',gap:8,padding:'12px 22px 18px',borderTop:'1px solid var(--border)'}}>
-          <button type="button" onClick={onOpenPage}
+        <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,padding:'12px 22px 18px',borderTop:'1px solid var(--border)'}}>
+          <label data-notice-popup-hide style={{marginRight:'auto',display:'inline-flex',alignItems:'center',gap:7,
+            fontSize:12.5,color:'var(--sub)',cursor:'pointer',userSelect:'none',lineHeight:1}}>
+            <input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)}
+              style={{width:15,height:15,margin:0,cursor:'pointer',accentColor:'var(--primary)'}}/>
+            다시 보지 않기
+          </label>
+          <button type="button" onClick={()=>onOpenPage(hide)}
             style={{padding:'8px 16px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:600,
               background:'transparent',color:'var(--sub)',border:'1px solid var(--border-strong,var(--border))'}}>공지 사항 메뉴로</button>
-          <button type="button" data-notice-popup-ok onClick={onDone}
+          <button type="button" data-notice-popup-ok onClick={()=>onDone(hide)}
             style={{padding:'8px 22px',borderRadius:7,fontSize:12.5,fontFamily:'inherit',cursor:'pointer',fontWeight:700,
               background:'var(--primary)',color:'#fff',border:'1px solid var(--primary)'}}>확인</button>
         </div>
@@ -43559,7 +43592,7 @@ function App() {
     noticePopChecked.current = true;
     let shown = [];
     try{ shown = JSON.parse(sessionStorage.getItem('cs_notice_popped')||'[]')||[]; }catch(_e){}
-    const list = notices.unread.filter(n=>shown.indexOf(n.key)<0);
+    const list = notices.popList.filter(n=>shown.indexOf(n.key)<0);
     if(!list.length) return;
     try{ sessionStorage.setItem('cs_notice_popped', JSON.stringify(shown.concat(list.map(n=>n.key)))); }catch(_e){}
     setNoticePop(list);
@@ -44116,8 +44149,8 @@ function App() {
             </div>
           )}
           {noticePop && <CsNoticePopup list={noticePop}
-            onDone={()=>{ notices.markSeen(noticePop.map(n=>n.key)); setNoticePop(null); }}
-            onOpenPage={()=>{ notices.markSeen(noticePop.map(n=>n.key)); setNoticePop(null); if(canMenu('notices')) navigateTo('notices'); }}/>}
+            onDone={(hide)=>{ notices.markSeen(noticePop.map(n=>n.key), {hide}); setNoticePop(null); }}
+            onOpenPage={(hide)=>{ notices.markSeen(noticePop.map(n=>n.key), {hide}); setNoticePop(null); if(canMenu('notices')) navigateTo('notices'); }}/>}
           <button className="btn-logout" onClick={()=>{ if(csConfirmLeaveAll()) sb.auth.signOut(); }}
             title={navCollapsed?'로그아웃':undefined}>로그아웃</button>
         </div>
