@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261211r_release_menu_notice -->
+<!-- v20261214a_settle_same_supplier_ship -->
+<!-- (2026-12-14 a) 💡 정산 제안에 «같은 공급사 다른 반품에서 배송비를 뺐습니다» 안내(제니 · 반품 배송비 차감은 공급사 단위로 한쪽 품목 클레임에서) — settle-claim-lookup 이 같은 주문 다른 반품·교환 중 배송비 뺀 것(품목·카페24 공급사 코드)을 돌려주고, 화면은 같은 공급사만 · 그 품목 티켓 #N 링크 또는 «티켓 없음» · 금액 칸은 안 건드림. SQL 없음 · 엣지 함수 dev 배포. -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
 <!-- (2026-12-09 a) 🔗 묶기 메인 자동(제니): 이미 묶음이 있으면 그 묶음의 메인을 그대로 자동 메인으로(csMergeAutoMain(rows, oldMainId)) · 독립끼리 묶을 때만 본품 → 품목번호 낮은 것 · 창에서 바꾸는 건 그대로. -->
 <!-- v20261208m_group_merge_list_fast_settle_regional -->
@@ -28385,8 +28386,20 @@ function csSettleSuggestCalc(info, closing, flip, csQty){
   return {person:false, settled, flipped:!!flip, kindKo, basis, reason, fee, feeHow, ship, shipHow};
 }
 
-function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
+// ★ 12-14 제니 — 반품 배송비 차감은 «같은 공급사» 품목을 묶어 한쪽 품목 클레임에서 한다(#1993 · 80,000 이 -02 반품에).
+//   같은 주문·같은 공급사(카페24 공급사 코드)의 «다른» 반품·교환 중 배송비를 뺀 것을 안내만 한다 — 금액 칸은 안 건드린다.
+//   공급사 코드를 모르면(빈 값) 가리지 않고 보여 주고 «공급사 확인» 을 붙인다.
+function csSettleSameSupplierSibs(info){
+  const mine = info && info.supplier_code;
+  return ((info && info.siblings) || []).map(s=>{
+    const its = s.items || [];
+    const same = !mine ? its : its.filter(x=>!x.supplier_code || x.supplier_code===mine);
+    return same.length ? {...s, items:same, unsure: !mine || same.some(x=>!x.supplier_code)} : null;
+  }).filter(Boolean);
+}
+function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear, goTicket}){
   const [info,setInfo] = useState(null);      // 카페24 결과
+  const [sibTk,setSibTk] = useState({});      // 같은 공급사 다른 클레임 품목 → 티켓 [{id,stage}]
   const [closing,setClosing] = useState(undefined);
   const [err,setErr] = useState('');
   const [flip,setFlip] = useState(false);
@@ -28397,6 +28410,12 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
     try{
       const {data,error} = await sb.functions.invoke('settle-claim-lookup',{body:{order_item_code:orderItemCode}});
       if(error || !data || !data.found){ setErr((data&&data.reason) || (error&&error.message) || '카페24 조회 실패'); setInfo(null); return; }
+      const sibCodes = [].concat(...csSettleSameSupplierSibs(data).map(s=>s.items.map(x=>x.code)));
+      if(sibCodes.length){
+        const {data:tk} = await sb.from('cs_tickets').select('id,stage,order_item_code').in('order_item_code', sibCodes).order('id');
+        const m = {}; (tk||[]).forEach(r=>{ (m[r.order_item_code] = m[r.order_item_code] || []).push(r); });
+        setSibTk(m);
+      } else setSibTk({});
       setInfo(data);
       const month = kstDay(data.order_date).slice(0,7);
       const {data:rows} = await sb.from('settle_closings').select('month,closed_at').eq('month',month).limit(1);
@@ -28405,7 +28424,7 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
     finally{ setBusy(false); }
   };
   // ★ 카페24 조회는 [제안 보기] 를 눌렀을 때만(제니 12-02) — 티켓을 열 때마다 부르지 않는다.
-  useEffect(()=>{ setInfo(null); setClosing(undefined); setErr(''); setFlip(false); },[orderItemCode]);
+  useEffect(()=>{ setInfo(null); setSibTk({}); setClosing(undefined); setErr(''); setFlip(false); },[orderItemCode]);
   if(!orderItemCode) return null;
   const blank = (v)=> v==null || String(v).trim()==='';
   const sbtn = (on)=>({padding:'5px 12px',borderRadius:6,fontSize:11.5,fontFamily:'inherit',fontWeight:600,
@@ -28441,12 +28460,41 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
     <span {...attr} style={{display:'inline-flex',alignItems:'center',lineHeight:1,padding:'4px 9px',borderRadius:999,
       fontSize:11.5,fontWeight:700,color:ink,background:'color-mix(in srgb, '+ink+' 14%, transparent)',
       border:'1px solid color-mix(in srgb, '+ink+' 35%, transparent)'}}>{text}</span>);
+  // 같은 공급사 다른 반품의 배송비 차감 — 안내만(금액 칸은 그대로)
+  const sibs = csSettleSameSupplierSibs(info);
+  const sibBox = sibs.length ? (
+    <div data-sg-sibs style={{marginTop:9,padding:'8px 10px',borderRadius:7,fontSize:11.5,lineHeight:1.6,
+      border:'1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent)',
+      background:'color-mix(in srgb, var(--warn-ink) 8%, transparent)'}}>
+      <div style={{fontWeight:800,color:'var(--warn-ink)',marginBottom:3}}>📦 같은 공급사 다른 {sibs.every(x=>x.kind==='exchange')?'교환':'반품'}에서 배송비를 뺐습니다</div>
+      {sibs.map(sg=>{
+        const kk = {return:'반품', exchange:'교환'}[sg.kind] || sg.kind;
+        const nos = sg.items.map(x=>String(x.code).replace(/^.*-(\d+)$/,'-$1')).join(' · ');
+        const tks = [].concat(...sg.items.map(x=>sibTk[x.code]||[]));
+        return (
+          <div key={sg.code} data-sg-sib={sg.code} style={{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap'}}>
+            <span>{kk} <b style={{fontVariantNumeric:'tabular-nums'}}>{sg.code}</b> (품목 {nos})</span>
+            <b style={{color:'var(--ok-ink)',fontVariantNumeric:'tabular-nums'}}>배송비 +{Number(sg.ded).toLocaleString()}</b>
+            {tks.length
+              ? tks.map(tk=>(
+                  <a key={tk.id} data-sg-sib-tk={tk.id} onClick={()=>goTicket && goTicket(tk.id)}
+                    style={{color:'var(--accent)',cursor:goTicket?'pointer':'default',fontWeight:700}}>티켓 #{tk.id} ›</a>))
+              : <span style={{color:'var(--warn-ink)',fontWeight:700}}>그 품목 티켓 없음</span>}
+            {sg.unsure && <span style={{color:'var(--sub)'}}>(공급사 코드가 없어 같은 공급사인지 확인 필요)</span>}
+          </div>);
+      })}
+      <div style={{color:'var(--sub)',marginTop:3}}>
+        {sibs.some(sg=>!sg.items.some(x=>(sibTk[x.code]||[]).length))
+          ? '그 품목 티켓이 없으면 이 배송비가 정산에서 빠질 수 있습니다 — 이 티켓 정산 배송료에 넣을지 확인해 주세요.'
+          : '그 티켓에서 정산 배송료를 넣었는지 확인해 주세요.'}</div>
+    </div>) : null;
   if(s.person){
     return (
       <div style={box} data-settle-suggest>
         <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:6}}>
           {title}{pill('var(--warn-ink)','✍ 직접 입력')}</div>
         <div style={{color:'var(--sub)'}}>{s.reason}</div>
+        {sibBox}
         {clearBtn && <div style={{marginTop:8}}>{clearBtn}</div>}
       </div>);
   }
@@ -28509,6 +28557,7 @@ function CsSettleSuggest({orderItemCode, csQty, fee, ship, onFill, onClear}){
         {tile('정산 상품금액', s.fee, s.feeHow, fee, {'data-sg-fee':''}, (x)=>onFill(x, null))}
         {tile('정산 배송료', s.ship, s.shipHow, ship, {'data-sg-ship':''}, (x)=>onFill(null, x))}
       </div>
+      {sibBox}
       {/* 단추 */}
       {/* [제안대로 채우기] 는 뺐다(제니 12-02) — 금액 칸을 눌러 넣는다 · 바꾸기·지우기는 한 줄 */}
       <div style={{display:'flex',gap:6,marginTop:9,flexWrap:'nowrap',alignItems:'center'}}>
@@ -34444,7 +34493,7 @@ function CsTicketPage({ticketId, currentUserEmail, role, canRefund, canDelete=fa
               {/* 💡 카페24 + 정산 마감 시점으로 만든 제안(12-01) — 빈 칸만 채운다 */}
               <CsSettleSuggest orderItemCode={t.order_item_code} csQty={edit.cs_qty ?? t.cs_qty} fee={edit.settle_fee} ship={edit.settle_shipping_fee}
                 onFill={(f,sh)=>{ if(f!=null) setE('settle_fee',f); if(sh!=null) setE('settle_shipping_fee',sh); }}
-                onClear={()=>{ setE('settle_fee',''); setE('settle_shipping_fee',''); }}/>
+                onClear={()=>{ setE('settle_fee',''); setE('settle_shipping_fee',''); }} goTicket={goTicket}/>
             </>
           ) : (
             <>
