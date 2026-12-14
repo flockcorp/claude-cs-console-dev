@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214b_notice_popup_hide -->
+<!-- v20261214c_notice_filter -->
+<!-- (2026-12-14 c) 📢 [공지 사항] 메뉴 날짜·검색(제니) — 기간 칩 전체·7일·30일·90일 + 직접 날짜(한국 날짜) · 검색 제목·내용·글쓴이 · 거를 때 «N건 찾음 · 전체 M건 · 모두 보기». SQL 없음. -->
 <!-- (2026-12-14 b) 📢 접속 공지 창 [다시 보지 않기](제니) — 켜고 닫으면 그 공지는 창에 다시 안 뜸(새 공지만) · 안 켜면 다음 접속에 또 뜸 · prefs.noticeSeen {keys, hide} + 이 PC 사본. 함께 고침: 새로 열 때 읽음 기록을 다 읽기 전에 창이 떠 같은 공지가 매번 뜨던 것(email 늦게 옴 · DB 합치기 전 판단). SQL 없음. -->
 <!-- (2026-12-14 a) 💡 정산 제안에 «같은 공급사 다른 반품에서 배송비를 뺐습니다» 안내(제니 · 반품 배송비 차감은 공급사 단위로 한쪽 품목 클레임에서) — settle-claim-lookup 이 같은 주문 다른 반품·교환 중 배송비 뺀 것(품목·카페24 공급사 코드)을 돌려주고, 화면은 같은 공급사만 · 그 품목 티켓 #N 링크 또는 «티켓 없음» · 금액 칸은 안 건드림. SQL 없음 · 엣지 함수 dev 배포. -->
 <!-- (2026-12-10 a) 📢 [공지 사항] 메뉴(제니): 기능 업데이트(코드 CS_RELEASE_NOTES · 올릴 때 맨 앞에 한 줄) + 직접 쓴 공지(표 console_notices · 쓰기 운영팀만) 한 목록 · 글쓴이 «[권한] 이름» · 안 읽은 공지 = 최근 30일 · 읽음은 계정별 prefs.noticeSeen · 페이지를 연 때 안 읽은 공지 창(이 창에서 한 번) · 종에 한 줄 · 메뉴 이름 뒤 숫자. 콘솔을 새로 열면(sessionStorage 표시 없음) 기억한 탭을 버리고 대시보드부터(F5 는 그대로). 운영은 SQL 먼저(sql/console_notices.sql) + mask_only. -->
@@ -42753,9 +42754,10 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
 const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
-  {ver:'v20261214b', at:'2026-12-14T16:00:00+09:00', title:'공지 창 «다시 보지 않기» · 정산 제안 안내',
+  {ver:'v20261214b', at:'2026-12-14T16:00:00+09:00', title:'공지 «다시 보지 않기»·검색 · 정산 제안 안내',
    body:'• 접속할 때 뜨는 공지 창 왼쪽 아래 **[다시 보지 않기]** 를 체크하고 닫으면, 그 공지는 다시 뜨지 않아요. 새 공지가 올라오면 새 공지만 떠요.\n'
-     +'• 티켓 **💡 정산 제안** 에서, 같은 주문·같은 공급사의 다른 반품에 배송비가 차감됐으면 노란 안내가 떠요. 그 품목 티켓으로 가는 링크(없으면 «그 품목 티켓 없음»)도 함께 보여요.'},
+     +'• 티켓 **💡 정산 제안** 에서, 같은 주문·같은 공급사의 다른 반품에 배송비가 차감됐으면 노란 안내가 떠요. 그 품목 티켓으로 가는 링크(없으면 «그 품목 티켓 없음»)도 함께 보여요.\n'
+     +'• **[공지 사항]** 메뉴에 날짜(전체·7일·30일·90일·직접 날짜)와 검색(제목·내용·글쓴이) 칸이 생겼어요.'},
   {ver:'v20261211r', at:'2026-12-11T19:35:00+09:00', title:'메뉴가 조금 달라졌어요',
    body:'• **CS 관리 › «티켓 목록»** 이 **«티켓 관리»** 로 이름이 바뀌었어요.\n'
       + '• 티켓 관리 표 바로 위에 **건수**와 **쪽 넘기기(◀ 1 / 4 ▶)** 가 생겼어요. 쪽을 넘기면 화면 맨 위로 올라가요.\n'
@@ -43061,6 +43063,7 @@ function CsNoticePopup({list, onDone, onOpenPage}){
 }
 
 // [공지 사항] 화면 — 누구나 읽고, 운영팀만 쓰기·고치기·지우기(RLS 와 같은 선).
+const CS_NOTICE_RANGES = [{k:'all',label:'전체',days:0},{k:'7',label:'7일',days:7},{k:'30',label:'30일',days:30},{k:'90',label:'90일',days:90}];
 function NoticesPage({notices, role}){
   const canWrite = role==='master';
   const {items, unread, err, load, markSeen, rows} = notices;
@@ -43068,6 +43071,28 @@ function NoticesPage({notices, role}){
   const [edit,setEdit] = useState(null);        // null | {id?, title, body, pinned}
   const [busy,setBusy] = useState(false);
   const unreadKeys = new Set(unread.map(n=>n.key));
+  // 날짜·검색(12-14 제니) — 기간 칩(전체·7일·30일·90일) 또는 직접 날짜 · 검색은 제목·내용·글쓴이
+  const [range,setRange] = useState('all');
+  const [from,setFrom] = useState(''), [to,setTo] = useState('');
+  const [q,setQ] = useState('');
+  const pickRange = (r)=>{
+    setRange(r.k);
+    if(!r.days){ setFrom(''); setTo(''); return; }
+    const today = kstDay(new Date().toISOString());
+    setFrom(kstDay(new Date(Date.now() - (r.days-1)*86400000).toISOString())); setTo(today);
+  };
+  const qn = q.trim().toLowerCase();
+  const filtering = !!(from || to || qn);
+  const shown = items.filter(n=>{
+    const d = kstDay(n.at);
+    if(from && d < from) return false;
+    if(to && d > to) return false;
+    if(qn){
+      const hay = [n.title, n.body, csNoticeAuthor(n.by)].join('\n').toLowerCase();
+      if(hay.indexOf(qn) < 0) return false;
+    }
+    return true;
+  });
   // 화면에 들어오면 처음 셋은 펼쳐 둔다(안 읽은 것 먼저)
   useEffect(()=>{
     if(rows===null) return;
@@ -43141,9 +43166,38 @@ function NoticesPage({notices, role}){
           </div>
         </div>
       )}
+      {/* 날짜·검색(12-14 제니) — 날짜는 한국 날짜(kstDay) 로 가른다 */}
+      {rows!==null && items.length>0 && (()=>{
+        const chip = (on)=>({padding:'6px 12px',borderRadius:999,fontSize:12,fontFamily:'inherit',cursor:'pointer',fontWeight:on?700:500,lineHeight:1,
+          background:on?'var(--primary)':'transparent',color:on?'#fff':'var(--sub)',border:'1px solid '+(on?'var(--primary)':'var(--border)')});
+        const inp = {padding:'6px 8px',background:'var(--card)',border:'1px solid var(--border)',borderRadius:7,color:'var(--text)',
+          fontSize:12.5,fontFamily:'inherit',outline:'none'};
+        return (
+          <div data-notice-filter style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap',marginBottom:12}}>
+            {CS_NOTICE_RANGES.map(r=>(
+              <button key={r.k} data-notice-range={r.k} onClick={()=>pickRange(r)} style={chip(range===r.k)}>{r.label}</button>))}
+            <input type="date" data-notice-from value={from} max={to||undefined} onChange={e=>{ setFrom(e.target.value); setRange('custom'); }} style={{...inp,marginLeft:4}}/>
+            <span style={{color:'var(--sub)',fontSize:12}}>~</span>
+            <input type="date" data-notice-to value={to} min={from||undefined} onChange={e=>{ setTo(e.target.value); setRange('custom'); }} style={inp}/>
+            <span style={{flex:1}}/>
+            <div style={{position:'relative'}}>
+              <input data-notice-q value={q} onChange={e=>setQ(e.target.value)} placeholder="제목·내용·글쓴이 검색"
+                onKeyDown={e=>{ if(e.key==='Escape') setQ(''); }}
+                style={{...inp,width:220,paddingRight:q?26:8}}/>
+              {q && <button onClick={()=>setQ('')} title="검색어 지우기"
+                style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',border:'none',background:'transparent',
+                  color:'var(--sub)',cursor:'pointer',fontSize:13,lineHeight:1,padding:'2px 4px'}}>✕</button>}
+            </div>
+          </div>);
+      })()}
+      {rows!==null && items.length>0 && filtering && (
+        <div data-notice-count style={{fontSize:12,color:'var(--sub)',margin:'-4px 0 10px'}}>
+          {shown.length}건 찾음 · 전체 {items.length}건
+          {' '}<a onClick={()=>{ setQ(''); pickRange(CS_NOTICE_RANGES[0]); }} style={{color:'var(--accent)',cursor:'pointer',fontWeight:600}}>모두 보기</a></div>)}
       {rows===null ? <div style={{color:'var(--sub)',fontSize:13}}>불러오는 중…</div>
        : !items.length ? <div style={{color:'var(--sub)',fontSize:13}}>공지가 없습니다.</div>
-       : items.map(n=>{
+       : !shown.length ? <div style={{color:'var(--sub)',fontSize:13,padding:'18px 2px'}}>조건에 맞는 공지가 없습니다.</div>
+       : shown.map(n=>{
         const isOpen = !!open[n.key], isNew = unreadKeys.has(n.key);
         return (
           <div key={n.key} data-notice-item={n.key} style={{background:'var(--card)',border:'1px solid '+(isNew?'rgba(246,173,9,.55)':'var(--border)'),
