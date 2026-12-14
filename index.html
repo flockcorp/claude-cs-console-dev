@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214l_entry_check_exact -->
+<!-- v20261214m_rr_inbound_from_1201 -->
+<!-- (2026-12-14 m) 제니 — 유선 응대율 = 응대호 ÷ 인입호 × 100 (2026-12-01 부터 · RR_FORMULA_CHANGE_DATE · 그 전은 ÷ 요청호) · 입력·업로드·대시보드 평균·월별 · 「?」 · 운영 daily_ops.response_rate 12-01 이후 다시 계산 SQL(rr_inbound_from_1201.sql) · 상담원별 응대율 칸 넓힘(100.0% 잘림). -->
 <!-- (2026-12-14 l) 데이터 내역 점검: 둘 중 하나라도 다르면 ⚠(제니 — -2 가 ✓ 로 보였다). -->
 <!-- (2026-12-14 k) 제니 — 요일별 「?」 넓힘(첫 줄 한 줄) · 입력 값 점검 = 대시보드에서 빼고 데이터 입력 › 데이터 내역 표 날짜 옆 ⚠/✓(마우스 = 숫자 · 날짜 「?」) · 대시보드 «상담원별 일별/월별 추이» [응대호/응대율] · 상담원 분석 상태 오른쪽 «판정 이유» 글. -->
 <!-- (2026-12-14 j) 📊 대시보드(제니) — 평균 응대율 = 기간 응대호 합 ÷ 요청호 합(월별 응대율도) · 상담원 연결률(요청호÷인입호) 카드+추이「?」 · 평균 통화시간(IN 통화시간÷응대호) 카드+추이 · 요일별 평균 인입호 막대 · 입력 값 점검 표(상담원 인입호 합↔요청호 · 응대호 합↔유선 응대호 · 제니가 보고 정함) · «기타» → «티켓»(etc_count 뜻인 곳만 · 엑셀 옛 «기타» 열도 받음) · 상담원 분석: 처리량·인입호 모두 0 인 행은 근무일 아님(골디 하락·벨 우수 물음). -->
@@ -2328,7 +2329,11 @@ const calcUph = (a, date) => {
   }
   return t>0?(t/8).toFixed(2):'';
 };
-const calcRR  = ops => { const req=Number(ops.request_calls)||0, ans=Number(ops.answered_calls)||0; return req?((ans/req)*100).toFixed(1):''; };
+// ★ 응대율 계산식(2026-12-14 제니) — 2026-12-01 부터 «응대호 ÷ 인입호 × 100», 그 전 날은 «응대호 ÷ 요청호 × 100».
+//   날짜로 가른다(UPH_FORMULA_CHANGE_DATE 와 같은 방식) — 11월 이전 기록은 그대로 둔다.
+const RR_FORMULA_CHANGE_DATE = '2026-12-01';
+const rrDenomKey = date => (date && date >= RR_FORMULA_CHANGE_DATE) ? 'inbound_calls' : 'request_calls';
+const calcRR  = ops => { const den=Number(ops[rrDenomKey(ops.date)])||0, ans=Number(ops.answered_calls)||0; return den?((ans/den)*100).toFixed(1):''; };
 
 // ── 한국 시간(KST) 공통 (2026-11-03 제니 「콘솔 내 모든 시간은 한국 시간이 되도록」) ──────
 // ★★ DB 의 시각(timestamptz)은 UTC 글자로 온다(…T08:15:00+00:00). 그 글자를 그대로 잘라
@@ -2488,7 +2493,9 @@ function DashboardPage() {
   const opsOb         = isYearMonth?byMonthData(ops,'ob_contacts')   :ops.map(r=>r.ob_contacts);
   // ★ 2026-12-14 제니 — 월별 응대율도 «그달 응대호 합 ÷ 요청호 합» (하루 율의 평균이 아니다)
   const pctOf=(a,b)=> b>0 ? Math.round(a/b*1000)/10 : null;
-  const opsRR         = isYearMonth?selectedMonths.map((m,i)=>pctOf(opsAnswered[i],opsRequest[i])):ops.map(r=>r.response_rate);
+  // 월별 응대율 = 그달 응대호 합 ÷ (날짜마다 계산식의 분모) 합 — 12-01 부터 분모가 인입호
+  const rrDenOf=(rows)=>rows.reduce((s,r)=>s+(Number(r[rrDenomKey(r.date)])||0),0);
+  const opsRR         = isYearMonth?selectedMonths.map((m,i)=>{ const ms=pad(m); const rows=ops.filter(r=>r.date?.slice(5,7)===ms); return pctOf(opsAnswered[i],rrDenOf(rows)); }):ops.map(r=>r.response_rate);
   // 상담원 연결률 = 요청호 ÷ 인입호 × 100 (12-14 제니)
   const opsConn       = isYearMonth?selectedMonths.map((m,i)=>pctOf(opsRequest[i],opsInbound[i])):ops.map(r=>pctOf(Number(r.request_calls)||0,Number(r.inbound_calls)||0));
   const totalAnswered = isYearMonth?byMonthData(agentOps,'answered_calls'):byDate(agentOps,'answered_calls');
@@ -2533,7 +2540,7 @@ function DashboardPage() {
   const mean=arr=>arr.filter(v=>v!=null&&v!=='').length?arr.filter(v=>v!=null&&v!=='').reduce((a,b)=>a+(Number(b)||0),0)/arr.filter(v=>v!=null&&v!=='').length:0;
   // ★ 2026-12-14 제니 — 평균 응대율 = 기간 응대호 합 ÷ 요청호 합 × 100 (전엔 하루 율의 단순 평균이라 전화 적은 날이 같은 무게였다)
   const sumOf=(key)=>ops.reduce((s,r)=>s+(Number(r[key])||0),0);
-  const avgRR=sumOf('request_calls')>0 ? sumOf('answered_calls')/sumOf('request_calls')*100 : 0;
+  const avgRR=rrDenOf(ops)>0 ? sumOf('answered_calls')/rrDenOf(ops)*100 : 0;   // 분모는 날짜마다(12-01 부터 인입호)
   const avgConn=sumOf('inbound_calls')>0 ? sumOf('request_calls')/sumOf('inbound_calls')*100 : null;
   // 평균 통화시간(응대 1건당) = IN 통화시간 합 ÷ 유선 응대호 합 (분)
   const inMinSum=ops.reduce((s,r)=>s+parseCallMin(r.in_call_time),0);
@@ -3628,6 +3635,7 @@ const ENTRY_HINTS = {
   a_inbound:     '상담원에게 연결된 인입호\n(* 채널톡의 상담원 별 인입 전화 수)',
   a_rr:          '응대호 ÷ 인입호 × 100 (자동 계산)',
   board:         '네이버페이 고객문의 게시판',
+  rr_ops:        '응대호 ÷ 인입호 × 100\n· 2026-12-01 부터 이 식으로 계산합니다.\n· 그 전 날짜는 예전 식(응대호 ÷ 요청호 × 100) 그대로입니다.',
   etc:           '신규 생성한 티켓 수\n· 날짜를 고르면 콘솔에서 그날 새로 만든 티켓 수를 상담원별로 채웁니다(고칠 수 있음).\n· 한 번에 여러 품목을 등록한 묶음은 1건으로 셉니다.\n· 인력 관리에서 콘솔 계정을 이어 둔 상담원만 채워집니다.',
 };
 function EntryHint({k}){
@@ -3900,7 +3908,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
         inbound_calls:Number(r['인입호'])||0, request_calls:Number(r['요청호'])||0,
         answered_calls:Number(r['응대호'])||0, ob_contacts:Number(r['OB컨택호'])||0,
         in_call_time:parseTime(r['총IN통화시간']), out_call_time:parseTime(r['총OUT통화시간']),
-        response_rate: r['요청호']?+((Number(r['응대호'])/Number(r['요청호']))*100).toFixed(1):0,
+        response_rate: (()=>{ const d=parseDate(r['날짜']); const den=Number(r[rrDenomKey(d)==='inbound_calls'?'인입호':'요청호'])||0; return den?+((Number(r['응대호'])/den)*100).toFixed(1):0; })(),
       })).filter(r=>r.date&&r.date!=='undefined');
 
       const agentRows=s2.map(r=>{
@@ -4009,7 +4017,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
               <div className="entry-grid" style={{marginTop:8}}>
                 <div className="entry-field"><label>총IN 통화시간</label><input type="text" value={ops.in_call_time||''} onChange={e=>setOps(p=>({...p,in_call_time:e.target.value}))} style={inputStyle} placeholder="00:00:00"/></div>
                 <div className="entry-field"><label>총OUT 통화시간</label><input type="text" value={ops.out_call_time||''} onChange={e=>setOps(p=>({...p,out_call_time:e.target.value}))} style={inputStyle} placeholder="00:00:00"/></div>
-                <div className="entry-field"><label>응대율 (자동계산)</label><input type="text" value={autoRR?autoRR+'%':''} readOnly style={{...inputStyle,background:'var(--surface)',color:'var(--accent)'}}/></div>
+                <div className="entry-field"><label style={{display:'inline-flex',alignItems:'center',gap:4}}>응대율 (자동계산)<EntryHint k="rr_ops"/></label><input type="text" value={autoRR?autoRR+'%':''} readOnly style={{...inputStyle,background:'var(--surface)',color:'var(--accent)'}}/></div>
               </div>
             </div>
           </div>
@@ -4043,7 +4051,7 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                             <td><input type="text" inputMode="numeric" data-ad="inbound" value={getAD(a.id,'inbound')} onChange={e=>setAD(a.id,'inbound',e.target.value)} style={cellIn}/></td>
                             <td><input type="text" inputMode="numeric" data-ad="answered" value={getAD(a.id,'answered')} onChange={e=>setAD(a.id,'answered',e.target.value)} style={cellIn}/></td>
                             <td><input type="text" inputMode="numeric" data-ad="ob" value={getAD(a.id,'ob')} onChange={e=>setAD(a.id,'ob',e.target.value)} style={cellIn}/></td>
-                            <td><input type="text" data-ad="rr" value={(r=>r?r+'%':'')(calcAgentRR(getAD(a.id,'inbound'),getAD(a.id,'answered')))} readOnly style={{...cellIn,background:'var(--surface)',color:'var(--accent)'}}/></td>
+                            <td><input type="text" data-ad="rr" value={(r=>r?r+'%':'')(calcAgentRR(getAD(a.id,'inbound'),getAD(a.id,'answered')))} readOnly style={{...cellIn,width:64,padding:'6px 5px',background:'var(--surface)',color:'var(--accent)'}}/></td>
                             <td><input type="text" inputMode="numeric" data-ad="board" value={getAD(a.id,'board')} onChange={e=>setAD(a.id,'board',e.target.value)} style={cellIn}/></td>
                             <td><input type="text" inputMode="numeric" data-ad="chat" value={getAD(a.id,'chat')} onChange={e=>setAD(a.id,'chat',e.target.value)} style={cellIn}/></td>
                             <td><input type="text" inputMode="numeric" data-ad="etc" value={getAD(a.id,'etc')} onChange={e=>setAD(a.id,'etc',e.target.value)}
