@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214h_notice_audience -->
+<!-- v20261214i_agent_analysis_rr -->
+<!-- (2026-12-14 i) 📈 상담원 분석(제니 1·2·3·5) — 처리량에 기타 포함(UPH 와 같은 다섯) · 일평균 = 근무일(입력한 날)로 나눔 · 평균·과거 대비도 일평균끼리 · 인입호·응대호·응대율(합÷합 · 인입호 넣은 날만)·팀 응대율 대비 칸 · 응대율이 팀보다 10%p 이상 낮으면 ⚠ 주의(상태에 마우스 = 이유) · 일별 차트 [처리량/응대율] 전환. -->
 <!-- (2026-12-14 h) 📢 공지 «노출 대상»(제니) — 쓰기 상자 체크 전체·운영팀·센터장·CS매니저(셋 다 = 전체) · console_notices.audience(null=전체) · 읽기 정책도 좁힘(운영팀은 늘 모두) · 기능 업데이트(CS_RELEASE_NOTES)도 audience 로 거름 · 머리줄 «👁 운영팀·센터장» 표시. 데이터 입력 공지 v20261214h = 운영팀·센터장. ★ 운영은 SQL 먼저(sql/console_notices_audience.sql). -->
 <!-- (2026-12-14 g) ✍️ 데이터 입력(제니): 유선 현황 인입호·요청호·응대호·OB 컨택호 「?」 · 상담원별 처리 현황 = 인입호(새 칸 agent_daily_ops.inbound_calls)·응대호(응답호)·OB·응대율(응대호÷인입호×100 자동 · 저장 안 함)·게시판「?」·채팅·기타「?」·UPH · 기타 = 신규 입력에서 날짜 고르면 그날 만든 티켓 수(묶음 등록 1건 · 빈 칸만 · 고칠 수 있음 · 수정 모드는 저장값) · 인력 관리에 «콘솔 계정» 잇기(agents.console_email). 엑셀 양식 상담원별에 인입호 열. ★ 운영은 SQL 먼저(sql/agents_console_email_inbound.sql) + mask_only. -->
 <!-- (2026-12-14 f) 🎫 메인 품목 규칙(제니 · #2404 묶음) — 옵션 «본품» → 상품명이 «추가_» 로 시작하지 않는 것 → 품목번호가 가장 낮은 것(csPickMainItem · 등록·[묶기] 자동 메인 함께). 기존 티켓·묶음은 안 바꿈. SQL 없음. -->
@@ -11443,6 +11444,9 @@ function RefundManagementPage({ currentUserEmail, goTicket, can }) {
 
 
 // ── AGENT ANALYSIS PAGE (master only) ───────────
+// 상담원 분석 표 칸 · 응대율 주의 기준(팀 응대율보다 이만큼 %p 낮으면 ⚠ 주의 — 2026-12-14 제니)
+const AA_COLS = '110px 72px 52px 66px 96px 96px 62px 62px 70px 96px 80px';
+const CS_RR_WARN_GAP = 10;
 function AgentAnalysisPage(){
   // 빠른 선택 옵션
   const QUICK_RANGES = [
@@ -11525,59 +11529,72 @@ function AgentAnalysisPage(){
   };
 
   // 처리량 합산 헬퍼: 한 row의 총 처리량
-  const sumRow=(r)=>(Number(r.answered_calls)||0)+(Number(r.ob_count)||0)+(Number(r.board_count)||0)+(Number(r.chat_count)||0);
+  // ★ 2026-12-14 제니 — 처리량은 데이터 입력의 UPH·대시보드 «상담원별 처리 합계» 와 같은 다섯(기타 포함).
+  //   전엔 기타가 빠져 화면마다 같은 상담원의 처리량이 달랐다.
+  const sumRow=(r)=>(Number(r.answered_calls)||0)+(Number(r.ob_count)||0)+(Number(r.board_count)||0)+(Number(r.chat_count)||0)+(Number(r.etc_count)||0);
+  const [chartMode,setChartMode]=useState('count');   // 'count' 처리량 · 'rr' 응대율
 
   // 상담원별 집계
+  // ★ 2026-12-14 제니 — ① 일평균은 «데이터를 입력한 날(근무일)» 로 나눈다(달력 날짜로 나누면 휴무가 많은 사람이
+  //   덜 일한 것처럼 보였다) · 평균 대비·본인 과거 대비도 일평균끼리 비교한다(근무일 수가 달라도 공정하게).
+  //   ② 응대율 = 기간 응대호 합 ÷ 인입호 합 × 100 — 인입호를 넣은 날만(12-14 부터 생긴 칸) · 하루씩 낸 율의 평균이 아니다.
+  //   ③ 응대율이 팀 응대율보다 CS_RR_WARN_GAP(%p) 이상 낮으면 «⚠ 주의».
   const computeStats=()=>{
-    // 현재 기간 — 모든 상담원 (재직자) 기준
     const fDate=new Date(from), tDate=new Date(to);
     const totalDays=Math.round((tDate-fDate)/(1000*60*60*24))+1;
-    
-    // 표시 대상 필터: agents 테이블에 등록된 사람 중
-    //   - 재직자(resigned_at=null) → 항상 표시
-    //   - 퇴사자 → 퇴사일이 조회 시작일(from) 이후일 때만 표시 (조회 기간과 재직 기간 겹침)
-    // agents 테이블에 없는 이름(삭제)은 자동으로 제외됨.
-    const byAgent={};
+    const blank=()=>({current:0, days:{}, byDate:{}, inb:0, ans:0, rrDays:0, byDateRR:{}});
+    const byAgent={}, prevBy={};
     Object.keys(agentMap).forEach(name=>{
       const resignedAt=agentMap[name];
       const include = !resignedAt || (String(resignedAt).slice(0,10) >= from);
-      if(include) byAgent[name]={current:0, prev:0, byDate:{}};
+      if(include){ byAgent[name]=blank(); prevBy[name]=blank(); }
     });
-    
-    agentOps.forEach(r=>{
-      if(!byAgent[r.agent_name]) return; // 삭제/조회기간 밖 퇴사자는 무시
+    const eat=(bucket, r)=>{
+      const d=bucket[r.agent_name]; if(!d) return;     // 삭제/조회기간 밖 퇴사자는 무시
       const sum=sumRow(r);
-      byAgent[r.agent_name].current+=sum;
-      byAgent[r.agent_name].byDate[r.date]=(byAgent[r.agent_name].byDate[r.date]||0)+sum;
-    });
-    prevAgentOps.forEach(r=>{
-      if(!byAgent[r.agent_name]) return; // 삭제/조회기간 밖 퇴사자는 무시
-      byAgent[r.agent_name].prev+=sumRow(r);
-    });
+      d.current+=sum; d.days[r.date]=1;
+      d.byDate[r.date]=(d.byDate[r.date]||0)+sum;
+      if(r.inbound_calls!=null && Number(r.inbound_calls)>0){
+        const inb=Number(r.inbound_calls), ans=Number(r.answered_calls)||0;
+        d.inb+=inb; d.ans+=ans; d.rrDays++;
+        d.byDateRR[r.date]={inb, ans};
+      }
+    };
+    agentOps.forEach(r=>eat(byAgent,r));
+    prevAgentOps.forEach(r=>eat(prevBy,r));
 
     const names=Object.keys(byAgent);
-    const totalCurrent=names.reduce((a,n)=>a+byAgent[n].current,0);
-    const avgCurrent=names.length>0?totalCurrent/names.length:0;
+    const avgOf=(o)=>{ const n=Object.keys(o.days).length; return n?o.current/n:null; };
+    const worked=names.filter(n=>avgOf(byAgent[n])!=null);
+    const avgDaily=worked.length? worked.reduce((a,n)=>a+avgOf(byAgent[n]),0)/worked.length : 0;
+    const teamInb=names.reduce((a,n)=>a+byAgent[n].inb,0), teamAns=names.reduce((a,n)=>a+byAgent[n].ans,0);
+    const teamRR=teamInb>0? teamAns/teamInb*100 : null;
 
     const rows=names.map(name=>{
-      const d=byAgent[name];
-      const dailyAvg=totalDays>0?d.current/totalDays:0;
-      // 평균 대비 %
-      const vsAvg=avgCurrent>0?((d.current-avgCurrent)/avgCurrent)*100:0;
-      // 본인 과거 대비 %
-      const vsPrev=d.prev>0?((d.current-d.prev)/d.prev)*100:(d.current>0?100:0);
-      // 상태 판정
+      const d=byAgent[name], p=prevBy[name];
+      const workDays=Object.keys(d.days).length;
+      const dailyAvg=avgOf(d), prevAvg=avgOf(p);
+      const vsAvg=(dailyAvg!=null && avgDaily>0)? ((dailyAvg-avgDaily)/avgDaily)*100 : null;
+      const vsPrev=(dailyAvg!=null && prevAvg!=null && prevAvg>0)? ((dailyAvg-prevAvg)/prevAvg)*100 : null;
+      const rr=d.inb>0? d.ans/d.inb*100 : null;
+      const rrGap=(rr!=null && teamRR!=null)? rr-teamRR : null;
+      const why=[];
       let status='평균', statusColor='#A8DEF6', statusBg='rgba(168,222,246,.18)';
-      if(vsAvg>=20){status='우수';statusColor='#22d3a0';statusBg='rgba(34,211,160,.18)';}
-      else if(vsPrev<=-15){status='⚠ 하락';statusColor='#f87171';statusBg='rgba(248,113,113,.18)';}
-      else if(vsAvg<=-15){status='⚠ 주의';statusColor='#F6AD09';statusBg='rgba(246,173,9,.25)';}
-      
-      const isLow = (vsAvg<=-15 || vsPrev<=-15); // 행 강조 여부
-      
-      return {name, current:d.current, dailyAvg, vsAvg, vsPrev, status, statusColor, statusBg, isLow, byDate:d.byDate};
+      if(dailyAvg==null){ status='입력 없음'; statusColor='var(--sub)'; statusBg='transparent'; }
+      else {
+        if(vsPrev!=null && vsPrev<=-15) why.push('일평균이 직전 같은 기간보다 '+Math.round(-vsPrev)+'% 줄었습니다');
+        if(vsAvg!=null && vsAvg<=-15) why.push('일평균이 전체 평균보다 '+Math.round(-vsAvg)+'% 낮습니다');
+        if(rrGap!=null && rrGap<=-CS_RR_WARN_GAP) why.push('응대율이 팀 응대율보다 '+(-rrGap).toFixed(1)+'%p 낮습니다');
+        if(vsAvg!=null && vsAvg>=20 && !why.length){status='우수';statusColor='#22d3a0';statusBg='rgba(34,211,160,.18)';}
+        else if(vsPrev!=null && vsPrev<=-15){status='⚠ 하락';statusColor='#f87171';statusBg='rgba(248,113,113,.18)';}
+        else if(why.length){status='⚠ 주의';statusColor='#F6AD09';statusBg='rgba(246,173,9,.25)';}
+      }
+      const isLow = why.length>0; // 행 강조 여부
+      return {name, current:d.current, workDays, dailyAvg, vsAvg, vsPrev, inb:d.inb, ans:d.ans, rrDays:d.rrDays, rr, rrGap,
+        status, statusColor, statusBg, isLow, why, byDate:d.byDate, byDateRR:d.byDateRR};
     }).sort((a,b)=>b.current-a.current);
-    
-    return {rows, totalDays, avgCurrent};
+
+    return {rows, totalDays, avgDaily, teamRR, teamInb, teamAns};
   };
 
   // 일별 차트용 데이터 (라인 차트)
@@ -11589,22 +11606,29 @@ function AgentAnalysisPage(){
     }
     const labels=dates.map(d=>d.slice(5)); // MM-DD
     const COLORS=['#22d3a0','#A8DEF6','#A89AE0','#F6AD09','#f87171','#7AC4E8','#FFBC72','#9FE1CB','#D89400','#a8defb'];
+    const isRR=chartMode==='rr';
+    const rrOf=(o)=> (o && o.inb>0) ? Math.round(o.ans/o.inb*1000)/10 : null;
     const datasets=stats.rows.map((r,i)=>({
       label:r.name,
-      data:dates.map(d=>r.byDate[d]||0),
+      data:dates.map(d=> isRR ? rrOf(r.byDateRR[d]) : (r.byDate[d]!=null ? r.byDate[d] : null)),   // 입력 안 한 날(휴무)은 0 이 아니라 끊는다
       borderColor:COLORS[i%COLORS.length],
       backgroundColor:COLORS[i%COLORS.length],
       borderWidth: r.isLow?2.5:2,
       tension:0.2,
-      pointRadius:2,
+      pointRadius: isRR?3:2,
+      spanGaps:false,
     }));
-    // 평균 라인 (점선)
+    // 평균 라인 (점선) — 처리량: 그날 입력한 상담원 평균 · 응대율: 그날 팀 응대율(합 ÷ 합)
     const avgPerDay=dates.map(d=>{
-      const sum=stats.rows.reduce((a,r)=>a+(r.byDate[d]||0),0);
-      return stats.rows.length>0?sum/stats.rows.length:0;
+      if(isRR){
+        let inb=0, ans=0; stats.rows.forEach(r=>{ const o=r.byDateRR[d]; if(o){ inb+=o.inb; ans+=o.ans; } });
+        return inb>0 ? Math.round(ans/inb*1000)/10 : null;
+      }
+      const on=stats.rows.filter(r=>r.byDate[d]!=null);
+      return on.length? on.reduce((a,r)=>a+r.byDate[d],0)/on.length : null;
     });
     datasets.push({
-      label:'평균',
+      label: isRR?'팀 응대율':'평균',
       data:avgPerDay,
       borderColor:'#A8DEF6',
       borderWidth:1.5,
@@ -11612,6 +11636,7 @@ function AgentAnalysisPage(){
       pointRadius:0,
       tension:0.2,
       backgroundColor:'transparent',
+      spanGaps:true,
     });
     return {labels, datasets};
   };
@@ -11666,7 +11691,7 @@ function AgentAnalysisPage(){
 
       {/* 요약 정보 */}
       <div style={{fontSize:11,color:'var(--sub)',marginBottom:8,paddingLeft:4}}>
-        📊 {from} ~ {to} ({stats.totalDays}일간) · 상담원 {stats.rows.length}명 · 평균 처리 {Math.round(stats.avgCurrent).toLocaleString()}건
+        📊 {from} ~ {to} ({stats.totalDays}일간) · 상담원 {stats.rows.length}명 · 근무일 평균 처리 {stats.avgDaily.toFixed(1)}건 · 팀 응대율 {stats.teamRR==null?'-':stats.teamRR.toFixed(1)+'%'}{stats.teamRR==null?' (인입호를 넣은 날이 없습니다)':''}
       </div>
 
       {/* 비교 테이블 */}
@@ -11675,42 +11700,69 @@ function AgentAnalysisPage(){
           해당 기간에 데이터가 없습니다
         </div>
       ):(
-        <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8,overflow:'hidden'}}>
+        <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8,overflowX:'auto'}}>
+          <div style={{minWidth:'max-content'}}>
           {/* 헤더 */}
-          <div style={{display:'grid',gridTemplateColumns:'120px 110px 110px 130px 130px 90px',gap:10,padding:'10px 16px',background:'var(--head-bg)',color:'var(--head-ink)',fontSize:10,fontWeight:700,textTransform:'uppercase',letterSpacing:'.04em',borderBottom:'1px solid var(--border)'}}>
+          <div style={{display:'grid',gridTemplateColumns:AA_COLS,gap:10,padding:'10px 16px',background:'var(--head-bg)',color:'var(--head-ink)',fontSize:10,fontWeight:700,letterSpacing:'.04em',borderBottom:'1px solid var(--border)',alignItems:'center'}}>
             <span>상담원</span>
             <span style={{textAlign:'right'}}>기간 합계</span>
-            <span style={{textAlign:'right'}}>일평균</span>
+            <span style={{textAlign:'right'}}>근무일</span>
+            <span style={{textAlign:'right',display:'inline-flex',justifyContent:'flex-end',alignItems:'center',gap:4}}>일평균<CsHint width={260}>기간 합계 ÷ 근무일(데이터를 입력한 날). 처리량 = 응대호 + OB + 게시판 + 채팅 + 기타 (UPH 와 같은 다섯)</CsHint></span>
             <span style={{textAlign:'right'}}>전체 평균 대비</span>
             <span style={{textAlign:'right'}}>본인 과거 대비</span>
-            <span style={{textAlign:'center'}}>상태</span>
+            <span style={{textAlign:'right'}}>인입호</span>
+            <span style={{textAlign:'right'}}>응대호</span>
+            <span style={{textAlign:'right',display:'inline-flex',justifyContent:'flex-end',alignItems:'center',gap:4}}>응대율<CsHint width={280}>기간 응대호 합 ÷ 인입호 합 × 100. 인입호를 넣은 날만 셉니다(2026-12-14 부터 생긴 칸).</CsHint></span>
+            <span style={{textAlign:'right'}}>팀 응대율 대비</span>
+            <span style={{textAlign:'center',display:'inline-flex',justifyContent:'center',alignItems:'center',gap:4}}>상태<CsHint width={320}><span style={{whiteSpace:'pre-line'}}>{'⚠ 하락 — 일평균이 직전 같은 기간보다 15% 이상 줄었을 때\n⚠ 주의 — 일평균이 전체 평균보다 15% 이상 낮거나, 응대율이 팀 응대율보다 '+CS_RR_WARN_GAP+'%p 이상 낮을 때\n우수 — 일평균이 전체 평균보다 20% 이상 높고 주의할 것이 없을 때\n상태에 마우스를 올리면 이유가 보입니다.'}</span></CsHint></span>
           </div>
           {/* 행 */}
           {stats.rows.map(r=>{
-            const vsAvg=fmtPct(r.vsAvg);
-            const vsPrev=fmtPct(r.vsPrev);
+            const dash={arrow:'', text:'-', color:'var(--sub)'};
+            const vsAvg=r.vsAvg==null?dash:fmtPct(r.vsAvg);
+            const vsPrev=r.vsPrev==null?dash:fmtPct(r.vsPrev);
+            const num={textAlign:'right',fontVariantNumeric:'tabular-nums',color:'var(--text)'};
+            const gapLow = r.rrGap!=null && r.rrGap<=-CS_RR_WARN_GAP;
             return (
-              <div key={r.name} style={{display:'grid',gridTemplateColumns:'120px 110px 110px 130px 130px 90px',gap:10,padding:'10px 16px',alignItems:'center',fontSize:12,borderTop:'1px solid rgba(120,140,200,.1)',
+              <div key={r.name} data-aa-row={r.name} style={{display:'grid',gridTemplateColumns:AA_COLS,gap:10,padding:'10px 16px',alignItems:'center',fontSize:12,borderTop:'1px solid rgba(120,140,200,.1)',
                 background:r.isLow?'rgba(246,173,9,.12)':'transparent',
                 boxShadow:r.isLow?'inset 3px 0 0 #F6AD09':'none'}}>
                 <span style={{color:'var(--text)',fontWeight:500}}>{r.name}</span>
-                <span style={{textAlign:'right',fontVariantNumeric:'tabular-nums',fontWeight:500,color:'var(--text)'}}>{r.current.toLocaleString()}</span>
-                <span style={{textAlign:'right',fontVariantNumeric:'tabular-nums',color:'var(--text)'}}>{r.dailyAvg.toFixed(1)}</span>
-                <span style={{textAlign:'right',fontVariantNumeric:'tabular-nums',color:vsAvg.color}}>{vsAvg.arrow} {vsAvg.text}</span>
-                <span style={{textAlign:'right',fontVariantNumeric:'tabular-nums',color:vsPrev.color}}>{vsPrev.arrow} {vsPrev.text}</span>
+                <span style={{...num,fontWeight:500}}>{r.current.toLocaleString()}</span>
+                <span style={num}>{r.workDays}일</span>
+                <span style={num}>{r.dailyAvg==null?'-':r.dailyAvg.toFixed(1)}</span>
+                <span style={{...num,color:vsAvg.color}}>{vsAvg.arrow} {vsAvg.text}</span>
+                <span style={{...num,color:vsPrev.color}}>{vsPrev.arrow} {vsPrev.text}</span>
+                <span style={num}>{r.rrDays?r.inb.toLocaleString():'-'}</span>
+                <span style={num}>{r.rrDays?r.ans.toLocaleString():'-'}</span>
+                <span data-aa-rr style={{...num,fontWeight:600}} title={r.rrDays?('인입호를 넣은 '+r.rrDays+'일 기준'):'이 기간에 인입호를 넣은 날이 없습니다'}>{r.rr==null?'-':r.rr.toFixed(1)+'%'}</span>
+                <span style={{...num,color:r.rrGap==null?'var(--sub)':(gapLow?'var(--red-ink)':(r.rrGap>=1?'var(--ok-ink)':'var(--flat-ink)'))}}>
+                  {r.rrGap==null?'-':((r.rrGap>0?'+':'')+r.rrGap.toFixed(1)+'%p')}</span>
                 <span style={{textAlign:'center'}}>
-                  <span style={{background:r.statusBg,color:r.statusColor,padding:'2px 8px',borderRadius:4,fontSize:10,fontWeight:600}}>{r.status}</span>
+                  <span data-aa-status title={r.why.length?r.why.join('\n'):undefined}
+                    style={{background:r.statusBg,color:r.statusColor,padding:'2px 8px',borderRadius:4,fontSize:10,fontWeight:600,whiteSpace:'nowrap',cursor:r.why.length?'help':undefined}}>{r.status}</span>
                 </span>
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
       {/* 일별 추이 차트 */}
       {stats.rows.length>0&&(
         <div style={{background:'var(--card)',border:'1px solid var(--border)',borderRadius:8,padding:'14px 18px',marginTop:14}}>
-          <div style={{fontSize:12,fontWeight:600,color:'var(--text)',marginBottom:12}}>📈 일별 처리량 추이 (평균선 점선)</div>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:12}}>
+            <div style={{fontSize:12,fontWeight:600,color:'var(--text)'}}>📈 일별 {chartMode==='rr'?'응대율':'처리량'} 추이 ({chartMode==='rr'?'팀 응대율':'평균선'} 점선)</div>
+            <div style={{display:'inline-flex',marginLeft:'auto',border:'1px solid var(--border)',borderRadius:6,overflow:'hidden'}}>
+              {[{id:'count',label:'처리량'},{id:'rr',label:'응대율'}].map(o=>(
+                <button key={o.id} data-aa-chart={o.id} onClick={()=>setChartMode(o.id)}
+                  style={{padding:'5px 12px',border:'none',fontSize:12,cursor:'pointer',fontFamily:'inherit',
+                    background:chartMode===o.id?'#2A478D':'transparent',color:chartMode===o.id?'#fff':'var(--text)'}}>{o.label}</button>
+              ))}
+            </div>
+          </div>
+          {chartMode==='rr' && stats.teamRR==null && <div style={{fontSize:11,color:'var(--sub)',marginBottom:8}}>이 기간에 인입호를 넣은 날이 없어 응대율 선이 비어 있습니다.</div>}
           <div style={{position:'relative',height:280}}>
             <ChartComp type="line" options={{
               responsive:true,
@@ -11718,7 +11770,7 @@ function AgentAnalysisPage(){
               plugins:{legend:{position:'bottom',labels:{color:()=>csChartTick(),font:{size:11}}}},
               scales:{
                 x:{ticks:{color:()=>csChartTick(),font:{size:10}},grid:{color:()=>csChartLine()}},
-                y:{beginAtZero:true,ticks:{color:()=>csChartTick(),font:{size:10}},grid:{color:()=>csChartLine()}},
+                y:{beginAtZero:true,...(chartMode==='rr'?{max:100}:{}),ticks:{color:()=>csChartTick(),font:{size:10},...(chartMode==='rr'?{callback:v=>v+'%'}:{})},grid:{color:()=>csChartLine()}},
               },
             }} data={chartData}/>
           </div>
