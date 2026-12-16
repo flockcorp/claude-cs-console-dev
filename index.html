@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261214o_rename_total_inbound -->
+<!-- v20261216a_delay_send_hints -->
+<!-- (2026-12-16 a) 제니 — 배송 지연 › 지연 상품 추가 [처리 방향] 세 방식마다 「?」(DELAY_SEND_HINTS · 발송 기준 · 공통 = 코드 매칭·한 번만·자동 확인 시각·발송 시간) · 주문일+N일 안내 «매시간» → 실제 일정. 함께: notify-blast 폴링 창 «등록한 날~오늘»(백업 저장소 functions). -->
 <!-- (2026-12-14 o) 제니 — 유선 현황 이름: 인입호(inbound_calls) → «전체 수신호» · 요청호(request_calls) → «인입호»(DB 칸은 그대로) · 데이터 입력·데이터 내역·엑셀(새 양식 «전체 수신호» 열 · 옛 양식도 받음)·대시보드 그래프·요일별·연결률 「?」 · 요청호 「?」 = «상담원에게 연결된 호(*…합계)» · 상담원 분석 팀 응대율 대비 「?」(주의 기준) + 상태 배지 마우스오버 기준. -->
 <!-- (2026-12-14 n) 데이터 입력 상담원별 처리 현황 — 상담원명 줄바꿈 없음 · 오른쪽 칸이 표 너비만큼 넓어짐(최소 660). -->
 <!-- (2026-12-14 m) 제니 — 유선 응대율 = 응대호 ÷ 인입호 × 100 (2026-12-01 부터 · RR_FORMULA_CHANGE_DATE · 그 전은 ÷ 요청호) · 입력·업로드·대시보드 평균·월별 · 「?」 · 운영 daily_ops.response_rate 12-01 이후 다시 계산 SQL(rr_inbound_from_1201.sql) · 상담원별 응대율 칸 넓힘(100.0% 잘림). -->
@@ -12596,6 +12597,34 @@ function DelayRegisterTab({isMaster,isManager,canCreate=false,canUpdate=false,ca
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 🆕 2026-12-16 제니 — [처리 방향] 세 방식의 발송 기준 「?」. 글은 여기 한 곳.
+//   근거: notify-blast(상품코드+옵션 코드 매칭 · 폴링 창 «등록한 날~오늘» 최대 90일 · elapsed 창 N+2일 ·
+//   중복 확인 주문+상품+옵션 코드 · computeSendWindow 평일 9~21 주말 10~20) · 운영 pg_cron 08:40 + 09:00~21:30 30분마다.
+const DELAY_SEND_HINTS = {
+  register_only:
+    '• 지연 등록한 «뒤» 에 들어온 주문만 대상입니다. 등록 전 주문에는 보내지 않습니다.\n'+
+    '• 그 주문의 품목이 위에서 고른 주문 상태가 되면 자동으로 발송합니다.\n'+
+    '• 주문일이 «등록한 날 ~ 오늘»(최대 90일)인 주문을 봅니다 — 금·토 주문이 월요일에 상태가 바뀌어도 잡힙니다.',
+  immediate:
+    '• 등록 후 목록의 [발송하기]를 누르면, 아래 기간(주문일) 안 주문 중 «누르는 그 순간» 고른 주문 상태인 주문에 한 번 발송합니다.\n'+
+    '• [발송하기]는 등록 1건에 한 번만 됩니다 — 그때 아직 다른 상태인 주문은 빠집니다.\n'+
+    '• 그 뒤 새로 들어온 주문은 «등록만» 과 똑같이 자동으로 발송합니다.',
+  elapsed_days:
+    '• 주문일로부터 N일이 지났는데 아직 배송준비중인 주문에 자동으로 발송합니다(주문 상태는 배송준비중 고정).\n'+
+    '• 9시 전 주문은 그날부터, 9시 이후 주문은 다음 날부터 N일을 셉니다.\n'+
+    '• 등록 전에 들어온 주문도 대상입니다. 단 주문일이 최근 N+2일 안인 주문만 봅니다.\n'+
+    '• 배송중·배송완료 등으로 넘어간 주문에는 보내지 않습니다.',
+};
+const DELAY_SEND_COMMON =
+  '\n\n[공통]\n'+
+  '• 상품코드 + 옵션 코드로 주문을 찾습니다(옵션명이 바뀌어도 같은 옵션이면 대상).\n'+
+  '• 같은 주문·같은 옵션에는 한 번만 보냅니다.\n'+
+  '• 자동 확인: 매일 08:40 · 09:00~21:30 30분마다.\n'+
+  '• 발송 시간(평일 9~21시 · 주말 10~20시) 밖이면 예약됐다가 다음 시작 시각에 나갑니다.';
+function DelaySendHint({k}){
+  return <CsHint width={400}><span style={{whiteSpace:'pre-line'}}>{DELAY_SEND_HINTS[k]+DELAY_SEND_COMMON}</span></CsHint>;
+}
+
 // DelayAddModal: 지연 상품 추가 모달 (Phase 6b-2)
 // ─────────────────────────────────────────────────────────────────────────────
 // ★ 테스트 발송 전에 묻는 말 — **실제로 알림톡이 나간다**는 것을 분명히 적는다.
@@ -13176,18 +13205,27 @@ function DelayAddModal({ editingRow, onClose, onSaved, canSend=false }){
               <div style={fieldStyle}>
                 <label style={labelStyle}>처리 방향</label>
                 <div style={{display:'flex',gap:14,padding:'10px 14px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:6,flexWrap:'wrap'}}>
+                  <span data-delay-send="register_only" style={{display:'inline-flex',alignItems:'center',gap:5}}>
                   <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',fontSize:12,color:'var(--text)'}}>
                     <input type="radio" name="sendType" value="register_only" checked={sendType==='register_only'} onChange={()=>setSendType('register_only')}/>
                     등록만 (신규 주문 발생 시 발송)
                   </label>
+                  <DelaySendHint k="register_only"/>
+                  </span>
+                  <span data-delay-send="immediate" style={{display:'inline-flex',alignItems:'center',gap:5}}>
                   <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',fontSize:12,color:'var(--text)'}}>
                     <input type="radio" name="sendType" value="immediate" checked={sendType==='immediate'} onChange={()=>setSendType('immediate')}/>
                     즉시 발송 (기존 주문 일괄 발송)
                   </label>
+                  <DelaySendHint k="immediate"/>
+                  </span>
+                  <span data-delay-send="elapsed_days" style={{display:'inline-flex',alignItems:'center',gap:5}}>
                   <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',fontSize:12,color:'var(--text)'}}>
                     <input type="radio" name="sendType" value="elapsed_days" checked={sendType==='elapsed_days'} onChange={()=>setSendType('elapsed_days')}/>
                     주문일+N일 경과 발송
                   </label>
+                  <DelaySendHint k="elapsed_days"/>
+                  </span>
                 </div>
                 {sendType==='immediate' && (
                   <div style={{marginTop:8,padding:'10px 14px',background:'rgba(246,173,9,.08)',border:'1px solid rgba(246,173,9,.3)',borderRadius:6,fontSize:11,color:'var(--sub)',lineHeight:1.6}}>
@@ -13207,7 +13245,7 @@ function DelayAddModal({ editingRow, onClose, onSaved, canSend=false }){
                     <div style={{marginTop:8,padding:'10px 14px',background:'rgba(246,173,9,.08)',border:'1px solid rgba(246,173,9,.3)',borderRadius:6,fontSize:11,color:'var(--sub)',lineHeight:1.6}}>
                       주문일로부터 N일이 지났는데 아직 <strong style={{color:'var(--warn-ink)'}}>배송준비중</strong>인 주문에 자동 발송됩니다.<br/>
                       오전 9시 기준: 9시 이전 주문은 그날부터, 9시 이후 주문은 다음날부터 N일 계산.<br/>
-                      배송중·배송완료 등 다른 상태로 넘어간 주문에는 발송하지 않습니다. 매시간 자동 확인합니다.
+                      배송중·배송완료 등 다른 상태로 넘어간 주문에는 발송하지 않습니다. 매일 08:40 · 09:00~21:30 30분마다 자동 확인합니다.
                     </div>
                   </div>
                 )}
