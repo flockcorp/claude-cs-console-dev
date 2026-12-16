@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261216f_delay_edit_notice -->
+<!-- v20261216g_chip_option_word -->
+<!-- (2026-12-16 g) 제니 — CS 관리 › 설정 › 칩 [조건] 에 «옵션명에 포함된 단어» 기준(has:option_name · 단어끼리 또는 · 띄어쓰기·대소문자 무시 · CsChipWordInput 이 최근 티켓 옵션 중 맞는 수 표시). -->
 <!-- (2026-12-16 e) 제니 — 배송지연 [편집] «처리 방향» 을 풀어 씀: 즉시발송 = 기존 주문(주문일 기간 · [발송하기]를 누른 순간 고른 상태인 주문에 한 번 · 실행 여부) + 새 주문(등록 시각 뒤 · 자동) / 신규주문 = 등록 뒤 새 주문만. 목록 즉시발송 뱃지 풍선에도 기간·실행 여부. delayKstMin — delayed_options 시각(표시 없는 UTC 글자)을 KST 로(편집 창 등록·수정 시각이 9시간 이르게 보이던 것도 고침). -->
 <!-- (2026-12-16 c) 제니 — 배송 지연 알림톡 템플릿을 «배송 지연 안내_1214»(KA01TP261214061503744h9ExENyRv5m)로 교체: 미리보기 제목 «[원룸만들기] 배송 안내» · 문장 «상품의 발송 일정을 안내드립니다» · 예상 발송일 → 지연 사유 차례. 함수 notify-blast 는 본문·템플릿 ID 를 코드에 함께(비밀값 대신). -->
 <!-- (2026-12-16 a) 제니 — 배송 지연 › 지연 상품 추가 [처리 방향] 세 방식마다 「?」(DELAY_SEND_HINTS · 발송 기준 · 공통 = 코드 매칭·한 번만·자동 확인 시각·발송 시간) · 주문일+N일 안내 «매시간» → 실제 일정. 함께: notify-blast 폴링 창 «등록한 날~오늘»(백업 저장소 functions). -->
@@ -21162,6 +21163,19 @@ const CS_CHIP_FREE_FIELDS = [
   {k:'supplier_channel',label:'공급사 채널'},
   {k:'close_reason',    label:'종결 사유'},
 ];
+// ㉢ «단어 포함» 기준(제니 2026-12-16: 「옵션명에 특정 단어가 포함된 티켓을 칩으로 모아 보고 싶다」).
+//   ★ 키는 «has:칸» — 같은 칸의 «값 고르기» 기준(option_name)과 겹치지 않게, 둘 다 함께 걸 수도 있다.
+//   ★ 단어끼리는 «또는» · 대소문자·띄어쓰기는 안 가린다(«블랙» 은 «블 랙» 도 잡는다).
+//   ★★ 손으로 치는 칸이라 오타로 조용히 0건이 될 수 있다 → 설정 화면이 «쌓인 옵션 중 N개 맞음»
+//     을 그 자리에서 보여 준다(값 고르기 원칙의 «틀릴 길을 줄인다» 를 이 방식으로 지킨다).
+const CS_CHIP_CONTAINS = [
+  {k:'has:option_name', field:'option_name', label:'옵션명에 포함된 단어'},
+];
+const csChipNorm = (s)=> String(s==null?'':s).replace(/\s+/g,'').toLowerCase();
+function csChipContains(v, words){
+  const hay = csChipNorm(v);
+  return (words||[]).some(w=>{ const n = csChipNorm(w); return n && hay.indexOf(n)>=0; });
+}
 // ★ 카페24 연동 값은 «c24:» 를 붙여 티켓 칸과 이름이 겹치지 않게 한다
 //   (스냅샷에도 supplier_name 이 있다 — 접두가 없으면 둘이 같은 키가 된다).
 const CS_CHIP_C24 = (id)=> 'c24:'+id;
@@ -21175,7 +21189,7 @@ function csChipValue(t, key){
 }
 // 기준의 이름 — 어디서 왔든 사람이 읽는 말로.
 function csChipFieldLabel(k){
-  const f = CS_CHIP_FIELDS.concat(CS_CHIP_FREE_FIELDS).find(x=>x.k===k);
+  const f = CS_CHIP_FIELDS.concat(CS_CHIP_FREE_FIELDS, CS_CHIP_CONTAINS).find(x=>x.k===k);
   if(f) return f.label;
   if(String(k).indexOf('c24:')===0){
     const d = CS_CAFE24_FIELDS.find(x=>x.id===String(k).slice(4));
@@ -21201,6 +21215,8 @@ function csChipWhereMatch(t, where){
   return Object.keys(where).every(k=>{
     const want = where[k];
     if(!Array.isArray(want) || !want.length) return true;   // 안 고른 칸은 안 본다
+    const hasF = CS_CHIP_CONTAINS.find(x=>x.k===k);
+    if(hasF) return csChipContains(csChipValue(t, hasF.field), want);
     const v = csChipValue(t, k);
     return want.indexOf(v==null ? '' : String(v)) >= 0;
   });
@@ -26472,6 +26488,8 @@ function csChipShowsCustom(where){
   const parts = Object.keys(where||{}).map(k=>{
     const want = where[k];
     if(!Array.isArray(want) || !want.length) return null;
+    if(CS_CHIP_CONTAINS.some(x=>x.k===k))
+      return csChipFieldLabel(k)+' : '+want.map(v=>'«'+v+'»').join(' 또는 ');
     return csChipFieldLabel(k)+' : '+want.map(v=>csChipValueLabel(k,v)).join(' 또는 ');
   }).filter(Boolean);
   return parts.length ? parts.join('  그리고  ') : '조건 없음 — 모든 티켓';
@@ -26481,6 +26499,53 @@ function csChipShowsCustom(where){
 function csChipDelMsg(label){
   return '«'+(String(label||'').trim() || '이름 없는 칩')+'» 칩을 지웁니다.\n'
        + '이 칩에 걸어 둔 권한도 함께 사라지고, 되돌릴 수 없습니다.';
+}
+
+// «단어 포함» 기준의 입력칸(제니 2026-12-16). 단어를 치고 Enter(또는 [더하기]) → 알약 하나.
+// ★★ 쌓인 옵션(최근 티켓 1,000건에서 모은 것) 중 «지금 맞는 옵션 수» 와 보기 몇 개를 바로 보여 준다 —
+//   오타로 0건인 칩을 저장 전에 알아챈다. 0 이면 빨갛게.
+function CsChipWordInput({words, pool, onChange}){
+  const [txt,setTxt] = useState('');
+  const add = ()=>{
+    const w = txt.trim(); if(!w) return;
+    if(!words.some(x=>csChipNorm(x)===csChipNorm(w))) onChange(words.concat([w]));
+    setTxt('');
+  };
+  const hits = words.length && Array.isArray(pool) ? pool.filter(v=>csChipContains(v, words)) : null;
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:5,minWidth:0,flex:'0 1 auto'}}>
+      <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+        {words.map(w=>(
+          <span key={w} data-chip-word={w} style={{display:'inline-flex',alignItems:'center',gap:4,
+            fontSize:11.5,lineHeight:1,padding:'4px 8px',borderRadius:999,
+            border:'1px solid var(--accent)',color:'var(--accent)'}}>
+            {w}
+            <button onClick={()=>onChange(words.filter(x=>x!==w))} title="빼기"
+              style={{border:'none',background:'transparent',color:'inherit',cursor:'pointer',
+                padding:0,fontSize:12,lineHeight:1,fontFamily:'inherit'}}>✕</button>
+          </span>
+        ))}
+        <input value={txt} data-chip-word-input
+          onChange={e=>setTxt(e.target.value)}
+          onKeyDown={e=>{ if(e.key==='Enter' && !e.nativeEvent.isComposing){ e.preventDefault(); add(); } }}
+          placeholder="단어 입력 후 Enter"
+          style={{width:150,fontSize:11.5,padding:'5px 8px',background:'var(--bg)',
+            border:'1px solid var(--border)',borderRadius:6,color:'var(--text)',fontFamily:'inherit'}}/>
+        <button onClick={add} disabled={!txt.trim()}
+          style={{padding:'4px 9px',borderRadius:6,fontSize:10.5,fontFamily:'inherit',
+            cursor:txt.trim()?'pointer':'default',opacity:txt.trim()?1:.5,background:'transparent',
+            border:'1px solid var(--accent)',color:'var(--accent)'}}>더하기</button>
+      </div>
+      {hits && (
+        <div data-chip-word-hits style={{fontSize:10.5,lineHeight:1.6,
+          color:hits.length?'var(--sub)':'var(--red-ink)'}}>
+          {hits.length
+            ? <>최근 티켓의 옵션 중 <b>{hits.length}개</b>가 맞습니다 — {hits.slice(0,3).join(' · ')}{hits.length>3?' …':''}</>
+            : '최근 티켓의 옵션 중 맞는 것이 없습니다 — 단어를 확인하세요'}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ── ① 칩 권한 ──────────────────────────────────────────────────────────────
@@ -26536,7 +26601,7 @@ function CsChipRoleSettings({currentUserEmail}){
   })(); },[]);
   // 기준 후보 — 정해진 칸 + ① 영역의 나머지 + 실제로 쌓인 카페24 값.
   const fieldOptions = (()=>{
-    const base = CS_CHIP_FIELDS.map(f=>f.k).concat(CS_CHIP_FREE_FIELDS.map(f=>f.k));
+    const base = CS_CHIP_FIELDS.map(f=>f.k).concat(CS_CHIP_FREE_FIELDS.map(f=>f.k), CS_CHIP_CONTAINS.map(f=>f.k));
     const c24 = Object.keys(pool||{}).filter(k=>k.indexOf('c24:')===0);
     return base.concat(c24.sort());
   })();
@@ -26642,6 +26707,7 @@ function CsChipRoleSettings({currentUserEmail}){
         공급사·담당자 …)과 <b>카페24 연동 값</b>입니다.
         <br/>★ 값은 <b>이미 티켓에 쌓인 것 중에서 고릅니다</b> — 손으로 치지 않으므로
         「(주)가나」와 「가나」가 갈려 아무것도 안 보이는 일이 없습니다.
+        <br/>★ <b>옵션명에 포함된 단어</b> 기준만 단어를 직접 칩니다(여러 개면 «또는» · 띄어쓰기·대소문자 무시) — 맞는 옵션 수가 바로 보입니다.
         <br/>★ 기존 칩은 이름이 <b>고정</b>입니다 — 오른쪽 체크로 «누가 보나» 를, <b>[상태]</b> 로 «어떤 상태의 티켓을 보여 줄지» 를 정합니다.
         <br/>★ <b>티켓 자체의 노출 설정이 아닙니다.</b> 어떤 목록 칩을 보여줄지를 설정합니다.
         <br/>★ 「전체」는 끌 수 없습니다.
@@ -26833,16 +26899,24 @@ function CsChipRoleSettings({currentUserEmail}){
                             padding:'7px 9px',background:'var(--card)'}}>
                             <span style={{fontSize:11.5,fontWeight:700,color:'var(--text)',
                               minWidth:96}}>{csChipFieldLabel(k)}</span>
-                            <CsMulti label="값 고르기" width={230}
-                              options={valueOptions(k)}
-                              value={(c.where||{})[k]||[]}
-                              onChange={v=>setCustom(p=>p.map(x=>x.id===c.id
-                                ? {...x, where:{...(x.where||{}), [k]:v}} : x))}/>
+                            {CS_CHIP_CONTAINS.some(x=>x.k===k) ? (
+                              <CsChipWordInput
+                                words={(c.where||{})[k]||[]}
+                                pool={(pool||{})[CS_CHIP_CONTAINS.find(x=>x.k===k).field]}
+                                onChange={v=>setCustom(p=>p.map(x=>x.id===c.id
+                                  ? {...x, where:{...(x.where||{}), [k]:v}} : x))}/>
+                            ) : (
+                              <CsMulti label="값 고르기" width={230}
+                                options={valueOptions(k)}
+                                value={(c.where||{})[k]||[]}
+                                onChange={v=>setCustom(p=>p.map(x=>x.id===c.id
+                                  ? {...x, where:{...(x.where||{}), [k]:v}} : x))}/>
+                            )}
                             {/* ★ 값을 하나도 안 고른 기준은 «안 보는» 것과 같다 —
                                 그 사실을 그 줄에서 말해 준다. */}
                             {!((c.where||{})[k]||[]).length && (
                               <span style={{fontSize:10.5,color:'var(--warn-ink)'}}>
-                                값을 고르지 않으면 이 기준은 안 봅니다</span>
+                                {CS_CHIP_CONTAINS.some(x=>x.k===k) ? '단어를 넣지 않으면' : '값을 고르지 않으면'} 이 기준은 안 봅니다</span>
                             )}
                             <div style={{flex:1}}></div>
                             <button onClick={()=>setCustom(p=>p.map(x=>{
