@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- v20261216d_template_notice -->
+<!-- v20261216e_delay_edit_range -->
+<!-- (2026-12-16 e) 제니 — 배송지연 [편집] «처리 방향» 을 풀어 씀: 즉시발송 = 기존 주문(주문일 기간 · [발송하기]를 누른 순간 고른 상태인 주문에 한 번 · 실행 여부) + 새 주문(등록 시각 뒤 · 자동) / 신규주문 = 등록 뒤 새 주문만. 목록 즉시발송 뱃지 풍선에도 기간·실행 여부. delayKstMin — delayed_options 시각(표시 없는 UTC 글자)을 KST 로(편집 창 등록·수정 시각이 9시간 이르게 보이던 것도 고침). -->
 <!-- (2026-12-16 c) 제니 — 배송 지연 알림톡 템플릿을 «배송 지연 안내_1214»(KA01TP261214061503744h9ExENyRv5m)로 교체: 미리보기 제목 «[원룸만들기] 배송 안내» · 문장 «상품의 발송 일정을 안내드립니다» · 예상 발송일 → 지연 사유 차례. 함수 notify-blast 는 본문·템플릿 ID 를 코드에 함께(비밀값 대신). -->
 <!-- (2026-12-16 a) 제니 — 배송 지연 › 지연 상품 추가 [처리 방향] 세 방식마다 「?」(DELAY_SEND_HINTS · 발송 기준 · 공통 = 코드 매칭·한 번만·자동 확인 시각·발송 시간) · 주문일+N일 안내 «매시간» → 실제 일정. 함께: notify-blast 폴링 창 «등록한 날~오늘»(백업 저장소 functions). -->
 <!-- (2026-12-14 o) 제니 — 유선 현황 이름: 인입호(inbound_calls) → «전체 수신호» · 요청호(request_calls) → «인입호»(DB 칸은 그대로) · 데이터 입력·데이터 내역·엑셀(새 양식 «전체 수신호» 열 · 옛 양식도 받음)·대시보드 그래프·요일별·연결률 「?」 · 요청호 「?」 = «상담원에게 연결된 호(*…합계)» · 상담원 분석 팀 응대율 대비 「?」(주의 기준) + 상태 배지 마우스오버 기준. -->
@@ -12485,7 +12486,8 @@ function DelayRegisterTab({isMaster,isManager,canCreate=false,canUpdate=false,ca
                         {/* ★ title= 은 커서 바로 아래에 떠 가린다(제니) → 뱃지 «위» 에 뜨는 CsHint 풍선 */}
                         <CsHint width={520} trigger={<span style={{display:'inline-block',fontSize:10,padding:'1px 6px',background:'rgba(246,173,9,.15)',color:'var(--warn-ink)',borderRadius:3,fontWeight:600,whiteSpace:'nowrap',cursor:'help'}}>즉시발송</span>}>
                           {/* ★ 이 문구만 한 줄로(제니 2026-09-14) — 폭 한도(236)에 걸려 애매하게 접혔다 */}
-                          <span style={{whiteSpace:'nowrap'}}>즉시 발송 후 30분 마다 새주문에 대해 알림을 발송합니다.</span>
+                          <span style={{whiteSpace:'nowrap'}}>기존 주문(주문일 {r.initial_date_from||'-'} ~ {r.initial_date_to||'-'}): [발송하기]로 한 번{r.blast_sent_at ? ' · ✅ 실행함 '+delayKstMin(r.blast_sent_at) : ' · ⏳ 아직 안 누름'}</span><br/>
+                          <span style={{whiteSpace:'nowrap'}}>새 주문: 등록 뒤 들어온 주문은 30분마다 자동 발송</span>
                         </CsHint>
                       </div>
                     ) : (
@@ -12622,6 +12624,13 @@ const DELAY_SEND_COMMON =
   '• 같은 주문·같은 옵션에는 한 번만 보냅니다.\n'+
   '• 자동 확인: 매일 08:40 · 09:00~21:30 30분마다.\n'+
   '• 발송 시간(평일 9~21시 · 주말 10~20시) 밖이면 예약됐다가 다음 시작 시각에 나갑니다.';
+// delayed_options 의 시각 칸(delayed_at 등)은 timestamp without time zone = 시간대 표시 없는 UTC 글자다.
+//   브라우저 Date 는 표시 없는 글자를 «PC 시간»(KST) 로 읽어 9시간 이르게 찍는다 → Z 를 붙여 UTC 로 읽고 kstMin.
+function delayKstMin(v){
+  if(!v) return '-';
+  const s = String(v);
+  return kstMin(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s+'Z');
+}
 function DelaySendHint({k}){
   return <CsHint width={400}><span style={{whiteSpace:'pre-line'}}>{DELAY_SEND_HINTS[k]+DELAY_SEND_COMMON}</span></CsHint>;
 }
@@ -13270,16 +13279,36 @@ function DelayAddModal({ editingRow, onClose, onSaved, canSend=false }){
             <div style={fieldStyle}>
               <label style={labelStyle}>처리 방향 <span style={{fontSize:10,color:'var(--sub)',fontWeight:400}}>(등록 시 결정, 변경 불가)</span></label>
               <div style={{padding:'10px 14px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:6,fontSize:13,color:'var(--text)'}}>
-                {editingRow.send_mode==='elapsed_days'
-                  ? <><span style={{display:'inline-block',fontSize:10,padding:'2px 8px',background:'rgba(246,173,9,.15)',color:'var(--warn-ink)',borderRadius:3,fontWeight:600,marginRight:8}}>주문일+N일</span>주문일로부터 {editingRow.elapsed_days||'-'}일 경과 후 배송준비중인 주문에 발송</>
-                  : editingRow.initial_send_type==='blast'
-                  ? <><span style={{display:'inline-block',fontSize:10,padding:'2px 8px',background:'rgba(246,173,9,.15)',color:'var(--warn-ink)',borderRadius:3,fontWeight:600,marginRight:8}}>즉시발송</span>등록 시점 기존 주문에 일괄 발송</>
-                  : <><span style={{display:'inline-block',fontSize:10,padding:'2px 8px',background:'rgba(143,168,208,.12)',color:'var(--sub)',borderRadius:3,fontWeight:600,marginRight:8}}>신규주문</span>등록 후 신규 주문 발생 시 발송</>}
-                {editingRow.initial_send_type==='blast' && editingRow.blast_sent_at && editingRow.send_mode!=='elapsed_days' && (
-                  <div style={{marginTop:6,fontSize:11,color:'var(--sub)'}}>
-                    발송 실행: {fmtIso(editingRow.blast_sent_at)}
-                  </div>
-                )}
+                {/* 🆕 2026-12-16 제니 — 편집에서 «즉시 발송» 의 기존 주문 기간이 안 보였고, 문구가 직관적이지 않았다.
+                    → 방식마다 «기존 주문 / 새 주문» 이 언제·누구에게 나가는지 풀어 쓰고, 기간·[발송하기] 여부를 보인다. */}
+                {(()=>{
+                  const badge = (txt, warn)=> <span style={{display:'inline-block',fontSize:10,padding:'2px 8px',background:warn?'rgba(246,173,9,.15)':'rgba(143,168,208,.12)',color:warn?'var(--warn-ink)':'var(--sub)',borderRadius:3,fontWeight:600,marginRight:8}}>{txt}</span>;
+                  const line = {fontSize:12,lineHeight:1.7,color:'var(--text)',marginTop:6};
+                  const b = {color:'var(--warn-ink)',fontWeight:700};
+                  const sts = (Array.isArray(editingRow.target_order_statuses) ? editingRow.target_order_statuses : [])
+                    .map(c=>(ORDER_STATUS_OPTIONS.find(o=>o.code===c)||{label:c}).label.replace(/^N\d+\s*/,'')).join('·') || '고른 상태';
+                  const reg = delayKstMin(editingRow.delayed_at);
+                  if(editingRow.send_mode==='elapsed_days') return (<>
+                    {badge('주문일+N일', true)}주문일로부터 {editingRow.elapsed_days||'-'}일 경과 후 배송준비중인 주문에 발송
+                  </>);
+                  if(editingRow.initial_send_type==='blast') return (<>
+                    <div>{badge('즉시발송', true)}기존 주문은 [발송하기]로 한 번 · 새 주문은 자동</div>
+                    <div style={line}>
+                      • <b>기존 주문</b>: 주문일 <span style={b}>{editingRow.initial_date_from||'-'} ~ {editingRow.initial_date_to||'-'}</span> 주문 중,
+                      [발송하기]를 누른 그 순간 «{sts}» 상태인 주문에 한 번 발송
+                    </div>
+                    <div style={{...line,marginTop:2,paddingLeft:10,fontSize:11,color:'var(--sub)'}}>
+                      {editingRow.blast_sent_at
+                        ? <>✅ [발송하기] 실행: {delayKstMin(editingRow.blast_sent_at)}</>
+                        : <>⏳ 아직 [발송하기]를 누르지 않았어요 — 목록의 [발송하기]는 한 번만 됩니다.</>}
+                    </div>
+                    <div style={line}>• <b>새 주문</b>: 등록({reg}) 뒤 들어온 주문이 «{sts}» 상태가 되면 자동 발송</div>
+                  </>);
+                  return (<>
+                    <div>{badge('신규주문', false)}등록 뒤 새 주문만 자동 발송</div>
+                    <div style={line}>• 등록({reg}) 뒤 들어온 주문이 «{sts}» 상태가 되면 자동 발송 · 등록 전 주문에는 보내지 않아요</div>
+                  </>);
+                })()}
               </div>
             </div>
           )}
@@ -13293,12 +13322,8 @@ function DelayAddModal({ editingRow, onClose, onSaved, canSend=false }){
 
           {/* 편집 모드: 등록·수정 이력 */}
           {isEdit && (()=>{
-            const fmtLog = (iso)=>{
-              if(!iso) return '-';
-              const d = new Date(iso);
-              const pad = n=>String(n).padStart(2,'0');
-              return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-            };
+            // ★ 2026-12-16 — 예전엔 new Date(iso) 를 PC 시간으로 찍어 표시 없는 UTC 글자가 9시간 이르게 보였다.
+            const fmtLog = delayKstMin;
             return (
               <div style={{marginTop:-6,marginBottom:18,padding:'10px 14px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:6,fontSize:11,color:'var(--sub)',lineHeight:1.8}}>
                 <div>📝 등록: <span style={{color:'var(--text)'}}>{editingRow.delayed_by||'unknown'}</span> · {fmtLog(editingRow.delayed_at)}</div>
