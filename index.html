@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261231a_entry_note -->
+<!-- (2026-12-31 a) 제니 — 데이터 입력에 «특이사항»(daily_ops.note · 그날의 일·히스토리를 글로) · 데이터 내역 표에 특이사항 칸(날짜 옆 · 첫머리 미리보기 · 올리면 풍선 · 누르면 줄 아래에 전체) · [특이사항 있는 날만]. 대시보드에는 안 보인다. 엑셀 업로드는 특이사항을 건드리지 않는다. ★ SQL sql/daily_ops_note.sql 이 먼저(없으면 저장 실패). -->
 <!-- v20261228a_tpl_choseong -->
 <!-- (2026-12-28 a) 제니 — 안내 템플릿 찾기·분류 찾기에 초성 검색(msgTplChoHit · 「ㅂㅅㅂ」→ 배송비 · 「반품ㅂㅅㅂ」처럼 섞어도 됨 · 합쳐진 ㄳ·ㅄ 은 풀어서). 초성은 제목·태그·분류에서만 — 본문까지 보면 두 글자만 쳐도 거의 다 걸린다. -->
 <!-- (2026-12-16 g) 제니 — CS 관리 › 설정 › 칩 [조건] 에 «옵션명에 포함된 단어» 기준(has:option_name · 단어끼리 또는 · 띄어쓰기·대소문자 무시 · CsChipWordInput 이 최근 티켓 옵션 중 맞는 수 표시). -->
@@ -3578,7 +3580,7 @@ function AgentListTab() {
 
 
 // ── DATA ENTRY ─────────────────────────────────
-const EMPTY_OPS = {date:'',inbound_calls:'',request_calls:'',answered_calls:'',ob_contacts:'',in_call_time:'',out_call_time:''};
+const EMPTY_OPS = {date:'',inbound_calls:'',request_calls:'',answered_calls:'',ob_contacts:'',in_call_time:'',out_call_time:'',note:''};
 
 // 날짜 칸 — 연·월·일을 따로 받고 «Tab 으로만» 다음 칸으로 간다(2026-10-13 제니).
 //   브라우저 기본 date 칸은 월을 치면 저절로 일로 넘어가는데 그걸 끌 방법이 없어 칸을 나눴다.
@@ -3814,8 +3816,17 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
 
   const save=async()=>{
     if(!ops.date){setMsg('날짜를 선택해주세요.');return;}
+    // ★ 특이사항(12-31) — 신규 입력에서 비워 두면 보내지 않는다: 이미 적어 둔 날짜에 다시 저장해도
+    //   글이 조용히 지워지지 않게. 지우는 것은 [수정] 에서 비우고 저장할 때만.
+    const note=String(ops.note||'').trim();
     setSaving(true); setMsg('');
-    const opsPayload={date:ops.date,response_rate:Number(autoRR)||0,inbound_calls:Number(ops.inbound_calls)||0,request_calls:Number(ops.request_calls)||0,answered_calls:Number(ops.answered_calls)||0,ob_contacts:Number(ops.ob_contacts)||0,in_call_time:ops.in_call_time||'',out_call_time:ops.out_call_time||''};
+    if(!editDate && note){
+      const {data:old,error:oe}=await sb.from('daily_ops').select('note').eq('date',ops.date).maybeSingle();
+      if(oe){ setSaving(false); setMsg('저장 실패: '+oe.message); return; }
+      if(old && old.note && old.note!==note
+        && !confirm(ops.date+' 에 이미 적어 둔 특이사항이 있습니다. 지금 쓴 글로 바꿀까요?\n\n[적혀 있는 글]\n'+old.note)){ setSaving(false); return; }
+    }
+    const opsPayload={...((editDate||note)?{note:note||null}:{}),date:ops.date,response_rate:Number(autoRR)||0,inbound_calls:Number(ops.inbound_calls)||0,request_calls:Number(ops.request_calls)||0,answered_calls:Number(ops.answered_calls)||0,ob_contacts:Number(ops.ob_contacts)||0,in_call_time:ops.in_call_time||'',out_call_time:ops.out_call_time||''};
     const agentPayloads=registeredAgents.map(a=>({
       date:ops.date,
       agent_name:a.name,
@@ -4090,6 +4101,12 @@ function EntryPage({ editDate: propEditDate, onSaved, can }) {
                   </div>
               }
             </div>
+            <div className="entry-card" style={{padding:16}}>
+              <div className="entry-section-title">특이사항</div>
+              <textarea data-entry-note value={ops.note||''} onChange={e=>setOpsF('note',e.target.value)} rows={4}
+                placeholder="그날의 특이사항·히스토리를 적어 주세요 (선택)"
+                style={{...inputStyle,display:'block',boxSizing:'border-box',background:'var(--bg)',lineHeight:1.6,resize:'vertical',minHeight:96}}/>
+            </div>
             <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:12}}>
               {msg&&<span className={msg.includes('실패')?'error-msg':'success-msg'}>{msg}</span>}
               {editDate&&<button className="btn-cancel" onClick={cancelEdit}>취소</button>}
@@ -4118,6 +4135,19 @@ function entryCheck(r, da){
   // ★ 12-14 제니 — 둘 중 하나라도 «1이라도» 다르면 ⚠ (전엔 2건·5% 넘어야 띄워 -2 가 ✓ 로 보였다)
   return {req, aInb, ans, aAns, bad: aInb!==req || aAns!==ans};
 }
+// 데이터 내역 «특이사항» 칸(12-31 제니) — 첫머리만 보이고, 올리면 풍선(여섯 줄까지), 누르면 줄 아래에 전체.
+function EntryNoteCell({text, open, onToggle}){
+  if(!text) return <span style={{color:'var(--sub)',fontSize:11}}>-</span>;
+  return (
+    <CsHint width={360} trigger={
+      <button type="button" data-entry-note-btn aria-expanded={open} onClick={onToggle}
+        style={{display:'inline-block',maxWidth:170,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',verticalAlign:'middle',
+          background:'none',border:'none',borderBottom:'1px dotted var(--sub)',padding:0,color:'var(--text)',fontSize:12,lineHeight:1.5,fontFamily:'inherit',cursor:'pointer'}}>
+        {String(text).replace(/\s+/g,' ')}</button>}>
+      <span style={{display:'-webkit-box',WebkitLineClamp:6,WebkitBoxOrient:'vertical',overflow:'hidden',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{text}</span>
+    </CsHint>
+  );
+}
 function EntryHistorySection({ onEdit, can }) {
   // ★ 자식 기본값은 «못 한다» 쪽이다 — prop 을 빠뜨렸을 때 열리는 쪽으로 넘어지면
   //   권한이 조용히 사라진 것을 아무도 모른다(2026-09-07 배송지연에서 세운 규칙).
@@ -4132,6 +4162,11 @@ function EntryHistorySection({ onEdit, can }) {
   const [checkedDates,setCheckedDates]=useState(new Set());
   const [roleMap,setRoleMap]=useState({});      // {상담원명: 역할}
   const [attMap,setAttMap]=useState({});        // {'날짜|상담원명': 근태상태}
+  const [noteOnly,setNoteOnly]=useState(false); // [특이사항 있는 날만]
+  const [openNote,setOpenNote]=useState(null);  // 전체를 펼친 날짜
+  const noteOf=d=>(opsMap[d]&&opsMap[d].note)||'';
+  const noteCount=filtered.filter(noteOf).length;
+  const rows=noteOnly?filtered.filter(noteOf):filtered;
 
   const load=async()=>{
     setLoading(true);
@@ -4172,14 +4207,15 @@ function EntryHistorySection({ onEdit, can }) {
   };
 
   const del=async date=>{
-    if(!confirm(`${date} 데이터를 삭제하시겠습니까?`))return;
+    if(!confirm(`${date} 데이터를 삭제하시겠습니까?${noteOf(date)?'\n적어 둔 특이사항도 함께 지워집니다.':''}`))return;
     const rs=await Promise.all([sb.from('daily_ops').delete().eq('date',date),sb.from('agent_daily_ops').delete().eq('date',date)]);
     // 삭제가 막혔는데도 조용히 넘어가면 목록에 그대로 남아 '삭제가 안 먹는다'로만 보인다.
     if(sbFail('데이터 삭제',rs.find(r=>r.error)?.error,{write:true})) return;
     load();
   };
   const bulkDel=async()=>{
-    if(!confirm(`${checkedDates.size}개 데이터를 삭제하시겠습니까?`))return;
+    const nn=[...checkedDates].filter(noteOf).length;
+    if(!confirm(`${checkedDates.size}개 데이터를 삭제하시겠습니까?${nn?`\n특이사항이 적힌 날 ${nn}일의 글도 함께 지워집니다.`:''}`))return;
     const ids=[...checkedDates];
     const rs=await Promise.all(ids.flatMap(date=>[
       sb.from('daily_ops').delete().eq('date',date),
@@ -4201,6 +4237,9 @@ function EntryHistorySection({ onEdit, can }) {
         <input type="date" value={filterTo} onChange={e=>setFilterTo(e.target.value)} style={inputStyle}/>
         <button className="btn-filter" onClick={applyFilter}>조회</button>
         <button className="btn-sm" onClick={resetFilter}>초기화</button>
+        <label style={{display:'inline-flex',alignItems:'center',gap:6,marginLeft:8,fontSize:12,color:'var(--text)',cursor:'pointer'}}>
+          <input type="checkbox" data-note-only checked={noteOnly} onChange={e=>{setNoteOnly(e.target.checked);setCheckedDates(new Set());}}
+            style={{cursor:'pointer',width:14,height:14}}/>특이사항 있는 날만 ({noteCount})</label>
       </div>
 
       {/* 선택 액션 바 */}
@@ -4213,24 +4252,25 @@ function EntryHistorySection({ onEdit, can }) {
       )}
 
       <div className="chart-card">
-        {loading?<div className="loading">불러오는 중...</div>:filtered.length===0?<div className="empty-state">데이터가 없습니다</div>:
+        {loading?<div className="loading">불러오는 중...</div>:rows.length===0?<div className="empty-state">{noteOnly&&filtered.length?'특이사항이 적힌 날이 없습니다':'데이터가 없습니다'}</div>:
         <div className="table-wrap">
           <table className="hist">
             <thead><tr>
               <th style={{width:36,textAlign:'center'}}>
                 <input type="checkbox"
-                  checked={filtered.length>0&&filtered.every(d=>checkedDates.has(d))}
-                  onChange={e=>{if(e.target.checked)setCheckedDates(new Set(filtered));else setCheckedDates(new Set());}}
+                  checked={rows.length>0&&rows.every(d=>checkedDates.has(d))}
+                  onChange={e=>{if(e.target.checked)setCheckedDates(new Set(rows));else setCheckedDates(new Set());}}
                   style={{cursor:'pointer',width:14,height:14}}/>
               </th>
-              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>응대율</th><th>전체 수신호</th><th>인입호</th><th>응대호(유선)</th><th>OB컨택호</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>관리</th>
+              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>특이사항</th><th>응대율</th><th>전체 수신호</th><th>인입호</th><th>응대호(유선)</th><th>OB컨택호</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>관리</th>
             </tr></thead>
-            <tbody>{filtered.map(date=>{
+            <tbody>{rows.map(date=>{
               const r=opsMap[date]||{};
               const da=agents.filter(a=>a.date===date);
               const tot=da.reduce((s,a)=>s+(Number(a.answered_calls)||0),0);
               return (
-                <tr key={date} style={{background:checkedDates.has(date)?'rgba(248,113,113,.05)':''}}>
+                <React.Fragment key={date}>
+                <tr style={{background:checkedDates.has(date)?'rgba(248,113,113,.05)':''}}>
                   <td style={{textAlign:'center'}}>
                     <input type="checkbox" checked={checkedDates.has(date)}
                       onChange={e=>{const s=new Set(checkedDates);e.target.checked?s.add(date):s.delete(date);setCheckedDates(s);}}
@@ -4242,6 +4282,7 @@ function EntryHistorySection({ onEdit, can }) {
                     return c.bad
                       ? <span className="badge badge-red" title={txt} style={{cursor:'help',padding:'1px 5px'}}>⚠</span>
                       : <span title={txt} style={{color:'var(--ok-ink)',fontSize:12,cursor:'help'}}>✓</span>; })()}</span></td>
+                  <td><EntryNoteCell text={r.note} open={openNote===date} onToggle={()=>setOpenNote(p=>p===date?null:date)}/></td>
                   <td>{r.response_rate!=null?<span className={`badge ${Number(r.response_rate)>=90?'badge-green':'badge-red'}`}>{fmtPct(r.response_rate)}</span>:<span style={{color:'var(--sub)',fontSize:11}}>-</span>}</td>
                   <td>{r.inbound_calls??'-'}</td><td>{r.request_calls??'-'}</td><td>{r.answered_calls??'-'}</td>
                   <td>{r.ob_contacts??'-'}</td>
@@ -4264,6 +4305,10 @@ function EntryHistorySection({ onEdit, can }) {
                     {canDel&&<button className="btn-delete" onClick={()=>del(date)}>삭제</button>}
                   </td>
                 </tr>
+                {openNote===date&&r.note&&<tr data-entry-note-full={date}><td colSpan={15} style={{background:'var(--bg)',padding:'12px 18px'}}>
+                  {/* 표를 옆으로 밀어도 글이 보이는 자리에 머문다 */}
+                  <div style={{position:'sticky',left:18,width:'max-content',maxWidth:'min(900px, 60vw)',whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.7}}>{r.note}</div></td></tr>}
+                </React.Fragment>
               );
             })}</tbody>
           </table>
@@ -43177,6 +43222,10 @@ function AccountPage({session,role,alerts,onGo,onMenuSaved,onActionSaved,onNavSa
 const CS_RELEASE_AUTHOR = 'jenny@floc.kr';
 const CS_NOTICE_DAYS = 30;
 const CS_RELEASE_NOTES = [
+  {ver:'v20261231a', at:'2026-12-31T11:33:00+09:00', title:'데이터 입력에 «특이사항» 을 적을 수 있어요', audience:['master','manager'],
+   body:'• 데이터 입력 화면 아래 **특이사항** 칸에 그날의 일·히스토리를 글로 남길 수 있어요(선택).\n'
+     +'• **데이터 내역** 표에 첫머리가 보여요. 마우스를 올리거나 누르면 더 볼 수 있어요.\n'
+     +'• **특이사항 있는 날만** 골라 볼 수 있어요. 대시보드에는 보이지 않아요.'},
   {ver:'v20261228a', at:'2026-12-31T10:55:00+09:00', title:'안내 템플릿을 초성으로 찾을 수 있어요',
    body:'• 안내 템플릿 찾기 칸에 **초성** 만 쳐도 찾아요. 예) ㅂㅅㅂ → 배송비\n'
      +'• 「반품ㅂㅅㅂ」처럼 글자와 섞어 쳐도 되고, **분류 찾기** 에서도 돼요.\n'
