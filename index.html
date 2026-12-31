@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261231c_upload_btn_dark -->
+<!-- (2026-12-31 c) 제니 — 다크에서 [📂 파일 업로드] 글자가 배경에 묻히던 것: .btn-upload 글자·테두리 --primary(두 모드 같은 남색) → --info-ink(다크 밝은 파랑 · 라이트는 같은 남색 그대로). 데이터 입력 1곳 + 상품 정보 업로드 3곳이 같은 단추. -->
 <!-- v20261231b_entry_note_layout -->
 <!-- (2026-12-31 b) 제니 — 데이터 내역 «특이사항» 칸을 맨 뒤(티켓 합계 오른쪽)로 · 입력/수정 화면의 특이사항 상자를 상담원별 처리 현황 «오른쪽» 으로(가로가 모자라면 처리 현황 아래로 내려간다 · 저장 단추는 특이사항 상자 아래). -->
 <!-- v20261231a_entry_note -->
@@ -1604,7 +1606,7 @@
 
     /* UPLOAD */
     .upload-area{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:20px;background:var(--card);border:1px dashed var(--primary);border-radius:10px;margin-bottom:16px}
-    .btn-upload{padding:10px 18px;background:rgba(79,142,247,.12);border:1px solid var(--primary);border-radius:8px;color:var(--primary);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
+    .btn-upload{padding:10px 18px;background:rgba(79,142,247,.12);border:1px solid var(--info-ink);border-radius:8px;color:var(--info-ink);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
     .btn-upload:hover{background:rgba(79,142,247,.22)}
     .btn-template{padding:10px 18px;background:rgba(34,211,160,.1);border:1px solid var(--green);border-radius:8px;color:var(--green);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
     .btn-template:hover{background:rgba(34,211,160,.2)}
