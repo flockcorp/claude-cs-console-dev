@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- v20261231d_entry_call_time -->
+<!-- (2026-12-31 d) 제니 — 데이터 내역 표에 총IN·총OUT 통화시간 칸(OB컨택호 오른쪽 · 시:분:초 · 없으면 -). 이미 저장돼 있던 값(daily_ops.in_call_time/out_call_time)을 보이기만 한다. SQL 없음. -->
 <!-- v20261231c_upload_btn_dark -->
 <!-- (2026-12-31 c) 제니 — 다크에서 [📂 파일 업로드] 글자가 배경에 묻히던 것: .btn-upload 글자·테두리 --primary(두 모드 같은 남색) → --info-ink(다크 밝은 파랑 · 라이트는 같은 남색 그대로). 데이터 입력 1곳 + 상품 정보 업로드 3곳이 같은 단추. -->
 <!-- v20261231b_entry_note_layout -->
@@ -4144,6 +4146,13 @@ function entryCheck(r, da){
   // ★ 12-14 제니 — 둘 중 하나라도 «1이라도» 다르면 ⚠ (전엔 2건·5% 넘어야 띄워 -2 가 ✓ 로 보였다)
   return {req, aInb, ans, aAns, bad: aInb!==req || aAns!==ans};
 }
+// 데이터 내역 통화시간 — 시:분(:초) 은 «02:05:00» 꼴로 맞추고, 다른 꼴로 적힌 옛 값은 적힌 그대로 보인다.
+function entryCallTime(v){
+  const t=String(v??'').trim();
+  if(!t) return '-';
+  const m=t.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  return m ? [m[1],m[2],m[3]||'0'].map(x=>x.padStart(2,'0')).join(':') : t;
+}
 // 데이터 내역 «특이사항» 칸(12-31 제니) — 첫머리만 보이고, 올리면 풍선(여섯 줄까지), 누르면 줄 아래에 전체.
 function EntryNoteCell({text, open, onToggle}){
   if(!text) return <span style={{color:'var(--sub)',fontSize:11}}>-</span>;
@@ -4271,7 +4280,7 @@ function EntryHistorySection({ onEdit, can }) {
                   onChange={e=>{if(e.target.checked)setCheckedDates(new Set(rows));else setCheckedDates(new Set());}}
                   style={{cursor:'pointer',width:14,height:14}}/>
               </th>
-              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>응대율</th><th>전체 수신호</th><th>인입호</th><th>응대호(유선)</th><th>OB컨택호</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>특이사항</th><th>관리</th>
+              <th><span style={{display:'inline-flex',alignItems:'center',gap:4}}>날짜<CsHint width={330}><span style={{whiteSpace:'pre-line'}}>{ENTRY_CHECK_HINT}</span></CsHint></span></th><th>응대율</th><th>전체 수신호</th><th>인입호</th><th>응대호(유선)</th><th>OB컨택호</th><th style={{whiteSpace:'nowrap'}}>총IN 통화시간</th><th style={{whiteSpace:'nowrap'}}>총OUT 통화시간</th><th>인원</th><th>응대호 합계</th><th>OB 합계</th><th>게시판 합계</th><th>채팅 합계</th><th>티켓 합계</th><th>특이사항</th><th>관리</th>
             </tr></thead>
             <tbody>{rows.map(date=>{
               const r=opsMap[date]||{};
@@ -4294,6 +4303,7 @@ function EntryHistorySection({ onEdit, can }) {
                   <td>{r.response_rate!=null?<span className={`badge ${Number(r.response_rate)>=90?'badge-green':'badge-red'}`}>{fmtPct(r.response_rate)}</span>:<span style={{color:'var(--sub)',fontSize:11}}>-</span>}</td>
                   <td>{r.inbound_calls??'-'}</td><td>{r.request_calls??'-'}</td><td>{r.answered_calls??'-'}</td>
                   <td>{r.ob_contacts??'-'}</td>
+                  {['in_call_time','out_call_time'].map(k=><td key={k} data-entry-time={k} style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}}>{entryCallTime(r[k])}</td>)}
                   <td>{da.filter(a=>{
                     const sum=(Number(a.answered_calls)||0)+(Number(a.ob_count)||0)+(Number(a.board_count)||0)+(Number(a.chat_count)||0)+(Number(a.etc_count)||0);
                     const isLead=roleMap[a.agent_name]==='파트장';
@@ -4314,7 +4324,7 @@ function EntryHistorySection({ onEdit, can }) {
                     {canDel&&<button className="btn-delete" onClick={()=>del(date)}>삭제</button>}
                   </td>
                 </tr>
-                {openNote===date&&r.note&&<tr data-entry-note-full={date}><td colSpan={15} style={{background:'var(--bg)',padding:'12px 18px'}}>
+                {openNote===date&&r.note&&<tr data-entry-note-full={date}><td colSpan={17} style={{background:'var(--bg)',padding:'12px 18px'}}>
                   {/* 표를 옆으로 밀어도 글이 보이는 자리에 머문다 */}
                   <div style={{position:'sticky',left:18,width:'max-content',maxWidth:'min(900px, 60vw)',whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.7}}>{r.note}</div></td></tr>}
                 </React.Fragment>
